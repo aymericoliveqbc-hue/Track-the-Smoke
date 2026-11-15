@@ -51,7 +51,7 @@ function render() {
   const y = window.scrollY;
   let node;
   try {
-    node = { home: renderHome, journal: renderJournal, progress: () => renderProgress(sub || 'conso'), stats: () => renderStats(sub || 'overview'), goals: renderGoals, profile: () => renderProfile(sub) }[view]();
+    node = { home: renderHome, journal: renderJournal, progress: () => renderProgress(sub || 'summary'), stats: () => renderStats(sub || 'overview'), goals: renderGoals, profile: () => renderProfile(sub) }[view]();
   } catch (err) {
     console.error(err);
     node = h('div', { class: 'view' }, h('div', { class: 'card' }, h('h3', null, 'Un problème est survenu'), h('p', { class: 'muted' }, 'Tes données ne sont pas affectées. Recharge l’application.'), h('pre', { class: 'muted small' }, String(err?.message || err))));

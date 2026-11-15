@@ -3,7 +3,7 @@
 import { h } from '../ui/dom.js';
 import { analysisCard } from './analysis.js';
 import { icon } from '../ui/icons.js';
-import { card, segmented, emptyState, note, select, chips } from '../ui/components.js';
+import { card, segmented, emptyState, note, select, chips, delta } from '../ui/components.js';
 import { barChart, stackedBars, lineChart, splitBar, ring, COLORS } from '../ui/charts.js';
 import { openNightForm, openCravingForm } from '../ui/forms.js';
 import { state, derived, catById, productById } from '../core/store.js';
@@ -23,20 +23,30 @@ import { beforeMoneyCard } from './before.js';
 import { occasionStarts } from '../domain/occasions.js';
 import { monthForecast, FORECAST_MIN_DAYS } from '../domain/finance.js';
 
+// Cinq onglets : l'essentiel d'abord (Résumé), le détail à un geste.
 const TABS = [
-  { id: 'conso', label: 'Conso' }, { id: 'money', label: 'Argent' }, { id: 'sessions', label: 'Sessions' },
-  { id: 'cravings', label: 'Envies' }, { id: 'sleep', label: 'Sommeil' }, { id: 'goals', label: 'Objectifs' }, { id: 'products', label: 'Produits' },
+  { id: 'summary', label: 'Résumé' }, { id: 'conso', label: 'Conso' }, { id: 'money', label: 'Argent' },
+  { id: 'wellbeing', label: 'Bien-être' }, { id: 'goals', label: 'Objectifs' },
 ];
+// Anciennes adresses (liens, rappels) : affichées dans leur onglet parent.
+const PARENT = { sessions: 'conso', products: 'money', cravings: 'wellbeing', sleep: 'wellbeing' };
+/** Analyses secondaires, repliées par défaut. */
+const more = (title, ...children) => {
+  const kids = children.flat().filter(Boolean);
+  return kids.length ? h('details', { class: 'more' }, h('summary', null, title, icon('chevronDown', 16)), h('div', { class: 'stack' }, kids)) : null;
+};
 const PERIODS = [{ id: 7, label: '7 j' }, { id: 30, label: '30 j' }, { id: 90, label: '90 j' }, { id: 182, label: '6 mois' }, { id: 365, label: '1 an' }, { id: 'custom', label: 'Autre' }];
 const ui = { days: 30, from: null, to: null, sim: 'r25', stop: [], sleepX: null };
 const rerender = () => window.dispatchEvent(new Event('tts:render'));
 const PALETTE = [COLORS.green, COLORS.blue, COLORS.orange, COLORS.violet];
 const catName = (id) => catById(id)?.short || catById(id)?.name || id;
 
-export function renderProgress(tab = 'conso') {
+export function renderProgress(tabArg) {
+  const tab = tabArg || 'summary';
   const root = h('div', { class: 'view' });
   root.append(h('header', { class: 'view-head' }, h('h1', null, 'Progrès')));
-  const tabs = h('nav', { class: 'tabs-scroll' }, TABS.map((t) => h('a', { href: `#/progress/${t.id}`, class: t.id === tab ? 'on' : '' }, t.label)));
+  const active = PARENT[tab] || tab;
+  const tabs = h('nav', { class: 'tabs-scroll' }, TABS.map((t) => h('a', { href: `#/progress/${t.id}`, class: t.id === active ? 'on' : '' }, t.label)));
   root.append(tabs);
   requestAnimationFrame(() => tabs.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
   if (tab === 'goals') { root.append(renderGoals({ embedded: true })); return root; }
@@ -48,16 +58,58 @@ export function renderProgress(tab = 'conso') {
   }
   // Rien n'a encore été enregistré : pas de zéros ni de moyennes sans objet.
   const nothingYet = !state.entries.some((e) => e.kind === 'consumption') && !state.purchases.length;
-  if (nothingYet && (tab === 'conso' || tab === 'money')) {
+  if (nothingYet && ['summary', 'conso', 'money'].includes(tab)) {
     root.append(card(emptyState({ icon: 'stats', title: 'Rien à montrer pour l’instant', text: 'Tes analyses apparaîtront dès tes premières saisies. Aucune donnée fictive n’est affichée.' })));
     return root;
   }
   root.append(periodPicker());
-  const fn = { conso, money, sessions, cravings, sleep, products }[tab] || conso;
-  root.append(fn());
-  if (tab !== 'products') { const ai = analysisCard(range()); if (ai) root.append(ai); }
-  if (['conso', 'money', 'cravings'].includes(tab)) root.append(h('a', { class: 'more-link', href: '#/stats/overview' }, 'Analyses détaillées', icon('chevron', 14)));
+  const views = {
+    summary,
+    conso: () => [conso(), timedSessions() ? more('Sessions et rythme', sessions()) : null],
+    money: () => [money(), more('Par produit : prix, stock, valeur', products())],
+    wellbeing: () => [h('div', { class: 'section-title' }, h('h2', null, 'Envies')), cravings(), h('div', { class: 'section-title' }, h('h2', null, 'Sommeil')), sleep()],
+    sessions, products, cravings, sleep,
+  };
+  root.append(...[(views[tab] || summary)()].flat().filter(Boolean));
   return root;
+}
+
+const timedSessions = () => { const st = sessionStats(state.entries, range(), derived().ctx); return !!(st && st.timed); };
+
+/* ------------------------------ Résumé ------------------------------ */
+
+/** L'essentiel en dix secondes : quatre indicateurs, une courbe, ce qu'il faut retenir. */
+function summary() {
+  const { ctx } = derived();
+  const r = range();
+  const s = summarize(state.entries, r, ctx);
+  if (!s.coverage) return card(emptyState({ title: 'Pas de suivi sur cette période' }));
+  const d = s.coverage.days;
+  const prev = summarize(state.entries, { start: addDays(r.start, -rangeLen(r)), end: addDays(r.start, -1) }, ctx);
+  const pd = prev.coverage?.days;
+  const per = (a, days) => (days ? a / days : null);
+  const change = (cur, before) => (isNum(cur) && isNum(before) && before > 0 ? (cur - before) / before : null);
+  const share = (x) => (x.cravings.total ? x.cravings.resisted / x.cravings.total : null);
+  const useEq = s.cigEq.total > 0;
+  const kpi = (label, value, pct, lowerIsBetter, href) => h('a', { class: 'kpi', href },
+    h('span', { class: 'kpi-label' }, label), h('b', { class: 'kpi-value' }, value),
+    pct === undefined ? null : delta(pct, { lowerIsBetter }));
+  const ins = generateInsights(state, ctx).slice(0, 3);
+  const series = compact(dailySeries(state.entries, r, ctx, useEq ? measures.cigEq(ctx.equiv) : measures.count));
+  return [
+    h('div', { class: 'kpis' },
+      kpi('Moments / jour', fmtNum(s.counts.total / d, 1), change(per(s.counts.total, d), per(prev.counts.total, pd)), true, '#/progress/conso'),
+      useEq ? kpi('Éq. cigarette / jour', `≈ ${fmtNum(s.cigEq.total / d, 1)}`, change(per(s.cigEq.total, d), per(prev.cigEq.total, pd)), true, '#/progress/conso')
+        : kpi('Tabac / jour', fmtGrams(s.tobacco.total / d), change(per(s.tobacco.total, d), per(prev.tobacco.total, pd)), true, '#/progress/conso'),
+      kpi('Dépense / jour', fmtMoney(s.cost.total / d), change(per(s.cost.total, d), per(prev.cost.total, pd)), true, '#/progress/money'),
+      kpi('Envies résistées', s.cravings.total ? `${Math.round(share(s) * 100)} %` : '—', s.cravings.total && prev.cravings.total ? (share(s) - share(prev)) / (share(prev) || 1) : null, false, '#/progress/wellbeing')),
+    card(head(useEq ? 'Équivalent cigarette par jour' : 'Consommations par jour'),
+      barChart(series, { color: useEq ? COLORS.orange : COLORS.primary, format: (v) => fmtNum(v, 1), height: 140, aria: 'Évolution quotidienne' }),
+      prev.coverage ? h('p', { class: 'hint' }, `Comparé aux ${pd} jours précédents.`) : null),
+    ins.length ? card(head('À retenir'), h('div', { class: 'insights' }, ins.map((i) => h('div', { class: `insight insight-${i.tone}` }, icon(i.tone === 'positive' ? 'sparkle' : 'info', 16), h('p', null, i.text))))) : null,
+    analysisCard(r),
+    h('a', { class: 'more-link', href: '#/stats/overview' }, 'Toutes les analyses', icon('chevron', 14)),
+  ];
 }
 
 function periodPicker() {
@@ -124,7 +176,6 @@ function conso() {
   const parts = byDayPart(cons);
   const ws = weekSplit(state.entries, r, ctx, measures.count);
   const mols = byMolecule(state.entries, r, ctx, moleculeLabel);
-  const ins = generateInsights(state, ctx).slice(0, 3);
   return h('div', { class: 'stack' },
     card(h('div', { class: 'big-row' },
       big(fmtNum(s.counts.total / d, 1), 'consommations / jour', trend ? h('span', { class: trend.good ? 'up-good' : '' }, trend.text) : null),
@@ -138,12 +189,12 @@ function conso() {
         declared ? `Méthode principale déclarée : ${catName(declared)}.` : null,
         mu.top ? `La plus utilisée sur la période : ${catName(mu.top)}.` : null,
       ].filter(Boolean).join(' '))) : null,
+    more('Plus d’analyses',
     gramKeys.length ? card(head('Grammes par jour'), stackedBars(gram, gramKeys.map(([label, , color]) => ({ label, color })), { format: (v) => fmtNum(v, 1), height: 150, aria: 'Grammes par jour' })) : null,
     card(head('Consommations par jour'), barChart(compact(dailySeries(state.entries, r, ctx, measures.count)), { color: COLORS.primary, format: (v) => fmtNum(v, 0), height: 130, aria: 'Consommations par jour' })),
     mols.length > 1 || (mols.length === 1 && mols[0][0] !== 'CBD') ? card(head('Par molécule'), splitBar(top4(mols.map(([k, v]) => ({ label: k, value: v }))).map((x, i) => ({ ...x, color: PALETTE[i] })), fmtGrams)) : null,
     cons.length ? card(head('Tes moments'), splitBar(DAY_PARTS.map((p, i) => ({ label: p.label, value: parts[p.id], color: PALETTE[i] })), (v) => fmtNum(v, 0)),
-      ws && ws.weekdayDays && ws.weekendDays ? h('p', { class: 'hint' }, `En semaine : ${fmtNum(ws.weekday, 1)} / jour · le week-end : ${fmtNum(ws.weekend, 1)} / jour.`) : null) : null,
-    ins.length ? card(head('À retenir'), h('div', { class: 'insights' }, ins.map((i) => h('div', { class: `insight insight-${i.tone}` }, icon(i.tone === 'positive' ? 'sparkle' : 'info', 16), h('p', null, i.text))))) : null);
+      ws && ws.weekdayDays && ws.weekendDays ? h('p', { class: 'hint' }, `En semaine : ${fmtNum(ws.weekday, 1)} / jour · le week-end : ${fmtNum(ws.weekend, 1)} / jour.`) : null) : null));
 }
 
 /** Équivalent cigarette : unité commune pour comparer des méthodes différentes. */
@@ -221,6 +272,7 @@ function money() {
       h('div', { class: 'list' }, quits.map(({ id, a }) => h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, catName(id)),
         h('span', { class: 'row-sub' }, !a || a.insufficient ? 'Données insuffisantes avant l’arrêt' : `${a.days} j · ~${fmtNum(a.avoidedCount, 0)} consommations évitées`)), h('span', { class: 'row-right' }, a && !a.insufficient ? fmtMoney(a.avoidedCost, { digits: 0 }) : '—')))),
       h('p', { class: 'hint' }, 'Basé sur ton rythme des 30 jours suivis avant l’arrêt. Une consommation ponctuelle est simplement déduite.')) : null,
+    more('Plus d’analyses',
     split.length ? card(head('Où va l’argent'), splitBar(top4(split).map((x, i) => ({ ...x, color: PALETTE[i] })), fmtMoney)) : null,
     methods.length > 1 ? card(head('Par méthode'), splitBar(top4(methods.map(([id, v]) => ({ label: catName(id), value: v }))).map((x, i) => ({ ...x, color: PALETTE[i] })), fmtMoney)) : null,
     byP.length ? card(head('Produits les plus coûteux'), h('div', { class: 'list' }, byP.map((x) => h('div', { class: 'row' },
@@ -232,7 +284,7 @@ function money() {
       segmented([{ id: 'r10', label: '−10 %' }, { id: 'r25', label: '−25 %' }, { id: 'r50', label: '−50 %' }, { id: 'stop', label: 'Arrêter…' }, { id: 'all', label: 'Tout' }], ui.sim, (v) => { ui.sim = v; rerender(); }, { small: true }),
       ui.sim === 'stop' ? chips(Object.keys(profile.byCategory).map((id) => ({ id, label: catName(id) })), ui.stop, (v) => { ui.stop = v || []; rerender(); }, { multiple: true }) : null,
       scen ? h('div', { class: 'list' }, HORIZONS.map((hz) => h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, hz.label)), h('span', { class: 'row-right pos' }, fmtMoney(scen.saving * hz.days, { digits: 0 }))))) : null,
-      h('p', { class: 'hint' }, `Calculé sur tes dépenses réelles de la période (${fmtMoney(profile.total)} / jour). Économies théoriques, pas encore réalisées.`)) : null);
+      h('p', { class: 'hint' }, `Calculé sur tes dépenses réelles de la période (${fmtMoney(profile.total)} / jour). Économies théoriques, pas encore réalisées.`)) : null));
 }
 
 /* ------------------------------ Sessions ------------------------------ */

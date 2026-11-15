@@ -29,40 +29,58 @@ import { beforeMonthly } from '../domain/before.js';
 import { hasAiKey } from '../core/ai.js';
 
 const rerender = () => window.dispatchEvent(new Event('tts:render'));
+// Les pages de « Produits & stocks » reviennent à leur page parente.
+const CATALOG = ['products', 'purchases', 'stock', 'categories', 'packs'];
+let backTo = '#/profile';
 const back = (title) => h('header', { class: 'view-head' },
-  h('a', { class: 'icon-btn', href: '#/profile', 'aria-label': 'Retour' }, icon('back', 20)), h('h1', null, title), h('span', { class: 'spacer' }));
+  h('a', { class: 'icon-btn', href: backTo, 'aria-label': 'Retour' }, icon('back', 20)), h('h1', null, title), h('span', { class: 'spacer' }));
+const section = (title, ...rows) => h('section', { class: 'stack-sm' }, h('div', { class: 'section-title' }, h('h2', null, title)), card(...rows));
 
 export function renderProfile(sub) {
-  const pages = { products, purchases, stock, categories, notifications, privacy, data, prefs, health, about, applehealth: () => renderAppleHealth(back('Apple Santé')), packs: () => renderPacks(back('Mes paquets')), averages: () => renderAverages(back('Mes moyennes')), ai: () => renderAiSettings(back('Assistant IA')) };
+  const pages = { catalog, products, purchases, stock, categories, notifications, privacy, data, prefs, health, about, applehealth: () => renderAppleHealth(back('Apple Santé')), packs: () => renderPacks(back('Mes paquets')), averages: () => renderAverages(back('Mes moyennes')), ai: () => renderAiSettings(back('Assistant IA')) };
+  backTo = CATALOG.includes(sub) ? '#/profile/catalog' : '#/profile';
   if (sub && pages[sub]) return h('div', { class: 'view' }, pages[sub]());
   const s = state.settings;
+  const nProducts = state.products.filter((p) => !p.archived).length;
+  const nPacks = state.packs.filter((p) => !p.finishedAt).length;
   return h('div', { class: 'view' },
     h('header', { class: 'view-head' }, h('h1', null, 'Réglages')),
     isDemo() ? h('div', { class: 'banner banner-demo' }, icon('demo', 18), h('div', null, h('b', null, 'Mode démonstration'), h('span', null, 'Données fictives, totalement séparées de tes données personnelles.')),
       h('button', { class: 'btn btn-sm btn-ghost', onclick: async () => { await switchMode('main'); toast('Retour à tes données'); } }, 'Quitter')) : null,
-    card(
+    section('Mon suivi',
       listRow({ art: 'custom', title: 'Mes habitudes', sub: habitsSummary(), onclick: openHabits }),
-      listRow({ art: 'pack', title: 'Mes paquets', sub: state.packs.some((p) => !p.finishedAt) ? `${state.packs.filter((p) => !p.finishedAt).length} en cours · calcul automatique des grammes` : 'Calcul automatique des grammes, sans balance', onclick: () => go('packs') }),
-      listRow({ art: 'money', title: 'Mes dépenses avant l\u2019app', sub: beforeMonthly(s.before) ? `≈ ${fmtMoney(beforeMonthly(s.before).total, { digits: 0 })} par mois` : 'Pour mesurer tes économies dès maintenant', onclick: openBeforeForm }),
-      listRow({ art: 'cbd', title: 'Produits et prix', sub: `${state.products.filter((p) => !p.archived).length} produits`, onclick: () => go('products') }),
-      listRow({ art: 'purchase', title: 'Achats', sub: `${state.purchases.length} achat(s) enregistré(s)`, onclick: () => go('purchases') }),
-      listRow({ art: 'stock', title: 'Stocks', sub: s.stock?.enabled ? 'Suivi activé' : 'Facultatif · désactivé', onclick: () => go('stock') }),
-      listRow({ icon: 'custom', iconTone: 'blue', title: 'Catégories', sub: `${state.categories.filter((c) => !c.archived).length} catégories`, onclick: () => go('categories') })),
-    card(listRow({ icon: 'sparkle', title: 'Assistant IA', sub: hasAiKey() ? 'Activé · projets et analyses' : 'Facultatif · budgets de projets, analyses', onclick: () => go('ai') }),
-      listRow({ art: 'night', title: 'Apple Santé', sub: s.health?.lastImportAt ? `Sommeil importé le ${formatDayShort(s.health.lastImportAt.slice(0, 10))}` : 'Importer ton sommeil depuis l\u2019iPhone', onclick: () => go('applehealth') })),
-    card(
-      listRow({ icon: 'bell', title: 'Rappels et notifications', sub: s.notifications.inApp ? 'Rappels discrets activés' : 'Désactivés', onclick: () => go('notifications') }),
-      listRow({ icon: 'lock', iconTone: 'green', title: 'Confidentialité et verrouillage', sub: s.privacy.lock === 'none' ? 'Aucun verrouillage' : s.privacy.lock === 'biometric' ? 'Face ID / Touch ID' : 'Code PIN', onclick: () => go('privacy') }),
-      listRow({ icon: 'download', iconTone: 'blue', title: 'Données et sauvegardes', sub: s.lastExportAt ? `Dernier export : ${formatDayShort(s.lastExportAt.slice(0, 10))}` : 'Aucun export pour le moment', onclick: () => go('data') }),
-      listRow({ icon: 'settings', iconTone: 'orange', title: 'Préférences', sub: `Devise ${s.currency} · unités métriques`, onclick: () => go('prefs') })),
-    card(
-      listRow({ icon: 'heart', iconTone: 'green', title: 'Informations santé', sub: 'Sevrage, envies, sommeil, ressources', onclick: () => go('health') }),
-      listRow({ icon: 'demo', iconTone: 'orange', title: isDemo() ? 'Quitter le mode démo' : 'Mode démonstration', sub: isDemo() ? 'Revenir à tes données personnelles' : 'Explorer avec des données fictives séparées', onclick: async () => {
+      listRow({ art: 'stock', title: 'Produits & stocks', sub: [`${nProducts} produit${nProducts > 1 ? 's' : ''}`, nPacks ? `${nPacks} paquet${nPacks > 1 ? 's' : ''} en cours` : null, `${state.purchases.length} achat${state.purchases.length > 1 ? 's' : ''}`].filter(Boolean).join(' · '), onclick: () => go('catalog') }),
+      listRow({ art: 'stats', title: 'Mes moyennes et équivalences', sub: 'Quantités par joint, roulée… · équivalent cigarette', onclick: () => go('averages') }),
+      listRow({ art: 'money', title: 'Mes dépenses avant l\u2019app', sub: beforeMonthly(s.before) ? `≈ ${fmtMoney(beforeMonthly(s.before).total, { digits: 0 })} par mois` : 'Pour mesurer tes économies', onclick: openBeforeForm })),
+    section('Application',
+      listRow({ icon: 'bell', title: 'Rappels', sub: s.notifications.inApp ? 'Activés' : 'Désactivés', onclick: () => go('notifications') }),
+      listRow({ icon: 'lock', title: 'Confidentialité et verrouillage', sub: s.privacy.lock === 'none' ? 'Aucun verrouillage' : s.privacy.lock === 'biometric' ? 'Face ID / Touch ID' : 'Code PIN', onclick: () => go('privacy') }),
+      listRow({ icon: 'download', title: 'Données et sauvegardes', sub: s.lastExportAt ? `Dernier export : ${formatDayShort(s.lastExportAt.slice(0, 10))}` : 'Aucun export pour le moment', onclick: () => go('data') }),
+      listRow({ icon: 'settings', title: 'Préférences et apparence', sub: `${{ light: 'Clair', dark: 'Sombre', auto: 'Auto' }[s.theme || 'light']} · ${s.currency}`, onclick: () => go('prefs') })),
+    section('Plus',
+      listRow({ icon: 'sparkle', title: 'Assistant IA', sub: hasAiKey() ? 'Activé' : 'Facultatif', onclick: () => go('ai') }),
+      listRow({ icon: 'moon', title: 'Apple Santé', sub: s.health?.lastImportAt ? `Importé le ${formatDayShort(s.health.lastImportAt.slice(0, 10))}` : 'Importer ton sommeil', onclick: () => go('applehealth') }),
+      listRow({ icon: 'heart', title: 'Informations santé', onclick: () => go('health') }),
+      listRow({ icon: 'demo', title: isDemo() ? 'Quitter le mode démo' : 'Mode démonstration', onclick: async () => {
         if (isDemo()) { await switchMode('main'); toast('Retour à tes données'); }
         else if (await confirmDialog({ title: 'Ouvrir le mode démo ?', message: 'Des données fictives seront chargées dans un espace totalement séparé. Tes données personnelles ne sont ni modifiées ni mélangées.', confirm: 'Ouvrir la démo' })) { await switchMode('demo'); location.hash = '#/home'; toast('Mode démo'); }
       } }),
-      listRow({ icon: 'info', iconTone: 'blue', title: 'À propos', sub: 'TRACK THE SMOKE · version 2.1', onclick: () => go('about') })),
+      listRow({ icon: 'info', title: 'À propos', sub: 'Version 2.2', onclick: () => go('about') })),
     h('p', { class: 'hint center' }, 'Tes données restent sur cet appareil. Aucune publicité, aucun traceur, aucun envoi.'));
+}
+
+/* Produits & stocks : tout ce qui concerne les produits, au même endroit. */
+function catalog() {
+  const s = state.settings;
+  const nPacks = state.packs.filter((p) => !p.finishedAt).length;
+  return h('div', { class: 'stack' }, back('Produits & stocks'),
+    card(
+      listRow({ art: 'cbd', title: 'Produits et prix', sub: `${state.products.filter((p) => !p.archived).length} produits`, onclick: () => go('products') }),
+      listRow({ art: 'purchase', title: 'Achats', sub: `${state.purchases.length} achat(s) enregistré(s)`, onclick: () => go('purchases') }),
+      listRow({ art: 'pack', title: 'Mes paquets', sub: nPacks ? `${nPacks} en cours · grammes calculés sans balance` : 'Calcul automatique des grammes, sans balance', onclick: () => go('packs') }),
+      listRow({ art: 'stock', title: 'Stocks', sub: s.stock?.enabled ? 'Suivi activé' : 'Facultatif · désactivé', onclick: () => go('stock') }),
+      listRow({ art: 'custom', title: 'Catégories personnalisées', sub: `${state.categories.filter((c) => !c.archived && !c.system).length} catégorie(s)`, onclick: () => go('categories') })),
+    h('p', { class: 'hint' }, 'Les prix servent au calcul des dépenses ; les paquets et les stocks au calcul automatique des quantités.'));
 }
 
 const go = (sub) => { location.hash = `#/profile/${sub}`; };
@@ -380,7 +398,7 @@ function health() {
 
 function about() {
   return h('div', { class: 'stack' }, back('À propos'),
-    card(h('div', { class: 'about' }, logo(56), h('h2', null, 'TRACK THE SMOKE'), h('p', { class: 'muted' }, 'Know your habits. Take back control.'), h('p', { class: 'muted small' }, 'Version 2.1 · application web installable, fonctionne hors ligne.'))),
+    card(h('div', { class: 'about' }, logo(56), h('h2', null, 'TRACK THE SMOKE'), h('p', { class: 'muted' }, 'Know your habits. Take back control.'), h('p', { class: 'muted small' }, 'Version 2.2 · application web installable, fonctionne hors ligne.'))),
     card(h('p', null, 'Outil personnel de suivi de la consommation de tabac et de CBD, des envies, des dépenses et du sommeil, pour réduire à ton rythme et, si tu le souhaites, arrêter.'),
       h('p', { class: 'muted' }, 'Cette application ne fournit aucun diagnostic médical et ne remplace pas un professionnel de santé.')),
     card(h('p', { class: 'muted small' }, 'Pour l’installer sur iPhone : ouvre-la dans Safari, touche le bouton Partager puis « Sur l’écran d’accueil ».')));

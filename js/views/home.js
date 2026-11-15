@@ -17,9 +17,10 @@ import { observationStatus } from '../domain/goals.js';
 import { CAT } from '../domain/models.js';
 import { pendingReminders, dismissReminder } from '../app-reminders.js';
 import { sinceLastConsumption } from '../domain/sessions.js';
-import { packsHomeCard } from './packs.js';
-import { homeProjectCard } from './projects.js';
-import { beforeHomeCard } from './before.js';
+import { followRows, openPackForm } from './packs.js';
+import { homeProjectRow } from './projects.js';
+import { beforeHomeCard, openBeforeForm } from './before.js';
+import { beforeMonthly } from '../domain/before.js';
 
 function greeting() {
   const hr = new Date().getHours();
@@ -45,24 +46,45 @@ export function renderHome() {
   const run = runningCard();
   if (run) root.append(run);
   if (!state.settings.v2IntroSeen && state.entries.length && state.settings.onboarded) root.append(v2Intro());
+  // 1. La journée en un coup d'œil, 2. les gestes, 3. ce qui mérite attention, 4. la journée.
   root.append(todayCard(ctx, today));
-  const sav = beforeHomeCard();
-  if (sav) root.append(sav);
   root.append(actions());
-  root.append(packsHomeCard());
-  const proj = homeProjectCard();
-  if (proj) root.append(proj);
-  const week = weekCard(ctx, today);
-  if (week) root.append(week);
+  if (beforeMonthly(state.settings.before)) { const sav = beforeHomeCard(); if (sav) root.append(sav); }
+  const follow = followCard();
+  if (follow) root.append(follow);
 
   const list = entriesOfDay(today).slice().reverse();
   const night = state.nights.find((n) => n.date === addDays(today, -1));
   if (list.length || night) {
-    root.append(card(
-      h('div', { class: 'card-head' }, h('h3', { class: 'card-title' }, 'Aujourd’hui'), h('a', { class: 'link', href: '#/journal' }, 'Tout voir')),
-      h('div', { class: 'timeline' }, list.slice(0, 6).map((e) => entryRow(e)), night ? nightRow(night) : null)));
+    root.append(h('section', { class: 'stack-sm' },
+      h('div', { class: 'section-title' }, h('h2', null, 'Aujourd’hui'), h('a', { class: 'link', href: '#/journal' }, 'Journal')),
+      h('div', { class: 'timeline card' }, list.slice(0, 4).map((e) => entryRow(e)), list.length < 4 && night ? nightRow(night) : null)));
   }
   return root;
+}
+
+/* « À suivre » : paquets, puff, projet et au plus deux suggestions de configuration. */
+const dismissed = (id) => (state.settings.dismissedTips || []).includes(id);
+const dismissTip = (id) => saveSettings({ dismissedTips: [...(state.settings.dismissedTips || []), id] });
+
+function nudge(id, title, sub, onclick, extraClass = '') {
+  return h('div', { class: 'follow-row nudge' },
+    h('button', { class: `nudge-main ${extraClass}`, onclick }, h('span', { class: 'nudge-dot' }, icon('sparkle', 14)),
+      h('span', { class: 'follow-main' }, h('b', null, title), h('span', { class: 'muted small' }, sub))),
+    h('button', { class: 'icon-btn', 'aria-label': 'Masquer cette suggestion', onclick: () => dismissTip(id) }, icon('close', 14)));
+}
+
+function followCard() {
+  const rows = [...followRows(), homeProjectRow()].filter(Boolean);
+  const tips = [];
+  const enabled = state.settings.habits?.enabled || [];
+  const usesGrams = !enabled.length || enabled.some((id) => ['joint', 'rolled', 'cbd', 'pipe'].includes(id));
+  if (!beforeMonthly(state.settings.before) && !dismissed('before')) tips.push(nudge('before', 'Combien dépensais-tu avant ?', 'Pour voir tes économies dès aujourd’hui', openBeforeForm));
+  if (usesGrams && !state.packs.some((p) => !p.finishedAt) && !dismissed('packs')) tips.push(nudge('packs', 'Pas de balance ?', 'Déclare ton paquet : l’app calcule les grammes', () => openPackForm({ kind: 'tobacco' }), 'pack-cta'));
+  if (!rows.length && !tips.length) return null;
+  return h('section', { class: 'stack-sm' },
+    h('div', { class: 'section-title' }, h('h2', null, 'À suivre')),
+    h('div', { class: 'card follow' }, ...rows, ...tips));
 }
 
 function todayCard(ctx, today) {
@@ -78,7 +100,9 @@ function todayCard(ctx, today) {
         : { tone: 'neutral', icon: 'check', text: 'Dans ta moyenne' };
   }
   const total = s.counts.total;
-  const methods = heroMethods(s).slice(0, 3);
+  // Seulement les méthodes réellement utilisées aujourd'hui (sinon la principale, à 0).
+  const used = heroMethods(s).filter(([, n]) => n > 0).slice(0, 3);
+  const methods = used.length ? used : heroMethods(s).slice(0, 1);
   return h('section', { class: 'hero', 'aria-label': 'Résumé du jour' },
     sprig(150, 'hero-sprig'),
     h('div', { class: 'hero-top' },
@@ -109,31 +133,16 @@ function sinceLast() {
   return r.sinceMin < 1 ? 'à l’instant' : formatElapsed(r.sinceMin);
 }
 
-/** Gestes de l'accueil : méthode principale mise en avant, autres habitudes, envie, autre. */
+/** Gestes rapides : méthode principale en premier, autres habitudes, envie. « Autre » = bouton +. */
 function actions() {
-  let cats = orderedCategories().slice(0, 3);
+  let cats = orderedCategories().slice(0, 4);
   if (!cats.length) cats = [catById(CAT.JOINT), catById(CAT.ROLLED)].filter(Boolean);
   const primaryId = state.settings.habits?.primary;
-  const [first, ...others] = cats;
-  const tile = (label, artName, fn, { cls = '', sub } = {}) => h('button', { class: `action ${cls}`, onclick: fn },
-    art(artName, 44), h('span', { class: 'action-label' }, label), sub ? h('span', { class: 'action-sub' }, sub) : null);
-  const primary = first ? h('button', { class: `action action-primary ${first.id === primaryId ? 'is-main' : ''}`, onclick: () => quickLog(first.id) },
-    art(first.icon, 56),
-    h('span', { class: 'action-text' }, h('span', { class: 'action-label' }, first.short || first.name), h('span', { class: 'action-sub' }, primarySub(first))),
-    h('span', { class: 'action-go' }, icon('plus', 18, 'bold'))) : null;
-  const rest = [...others.map((c) => tile(c.short || c.name, c.icon, () => quickLog(c.id))), tile('Envie', 'craving', () => openCravingForm())];
-  // « Autre » complète la dernière rangée (grille de 3).
-  const used = (primary ? 2 : 0) + rest.length;
-  const span = 3 - (used % 3);
-  const other = h('button', { class: `action ghost ${span === 3 ? 'action-full' : span === 2 ? 'action-wide' : ''}`, onclick: () => openQuickAdd() },
-    h('span', { class: 'action-icon' }, icon('plus', 20)), h('span', { class: 'action-label' }, 'Autre'));
-  return h('section', { class: 'stack-sm' },
-    h('div', { class: 'section-title' }, h('h2', null, 'Enregistrer')),
-    h('div', { class: 'actions' }, primary, ...rest, other));
-}
-
-function primarySub(cat) {
-  return cat.id === state.settings.habits?.primary ? 'Méthode principale' : 'En un geste';
+  const tile = (label, artName, fn, cls = '') => h('button', { class: `action ${cls}`, onclick: fn },
+    art(artName, 46), h('span', { class: 'action-label' }, label));
+  return h('div', { class: 'actions', role: 'group', 'aria-label': 'Noter en un geste' },
+    ...cats.map((c, i) => tile(c.short || c.name, c.icon, () => quickLog(c.id), i === 0 && (c.id === primaryId || !primaryId) ? 'action-primary' : '')),
+    tile('Envie', 'craving', () => openCravingForm(), 'action-craving'));
 }
 
 /** Méthodes du jour à afficher : habitudes activées, puis celles réellement utilisées. */
@@ -170,19 +179,3 @@ function v2Intro() {
         h('button', { class: 'btn btn-ghost btn-sm', onclick: () => saveSettings({ v2IntroSeen: true }) }, 'Plus tard'))));
 }
 
-function weekCard(ctx, today) {
-  const range = { start: addDays(today, -6), end: today };
-  const series = dailySeries(state.entries, range, ctx, measures.count);
-  if (series.filter((p) => p.value != null).length < 2) return null;
-  const s = summarize(state.entries, range, ctx);
-  const prev = summarize(state.entries, { start: addDays(today, -13), end: addDays(today, -7) }, ctx);
-  let line = `${s.counts.total} consommations sur ${s.coverage.days} jours`;
-  if (prev.coverage?.days === 7 && s.coverage.days === 7 && prev.counts.total) {
-    const pct = Math.round(((s.counts.total - prev.counts.total) / prev.counts.total) * 100);
-    line = pct < 0 ? `${Math.abs(pct)} % de moins que la semaine d’avant` : pct > 0 ? `${pct} % de plus que la semaine d’avant` : 'Comme la semaine d’avant';
-  }
-  return card(
-    h('div', { class: 'card-head' }, h('h3', { class: 'card-title' }, '7 derniers jours'), h('a', { class: 'link', href: '#/progress' }, 'Progrès')),
-    h('p', { class: 'card-lead' }, line),
-    barChart(series.map((p) => ({ label: WEEKDAYS_LETTER[weekday(p.day)], tip: formatDayLong(p.day), value: p.value })), { color: COLORS.primary, format: (v) => fmtNum(v, 0), height: 120, highlight: series.length - 1, xLabelEvery: 1, aria: 'Consommations par jour' }));
-}

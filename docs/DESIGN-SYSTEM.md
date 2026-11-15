@@ -150,6 +150,27 @@ Les deux polices sont auto-hébergées (`assets/fonts`, licence OFL) et précach
   - légendes à pastilles, info-bulles sur fond élevé.
 - **Navigation** : barre translucide floutée ; l'onglet actif est marqué d'un trait supérieur. Le bouton central (60 px, carré arrondi en dégradé, détouré du fond) pivote à 45° quand une feuille est ouverte et pulse à chaque enregistrement.
 
+## 7 bis. Ergonomie : simple en surface, complet en profondeur
+
+- **Accueil**, dans l'ordre :
+  1. résumé du jour ;
+  2. rangée compacte de gestes rapides (méthode principale en vert forêt, puis les autres méthodes et « Envie » ; « Autre » passe par le bouton +) ;
+  3. économies, si elles sont configurées ;
+  4. carte unique **À suivre**, en lignes compactes : paquets, puff (bouffées restantes), projet, et au plus deux suggestions de configuration que l'on peut masquer ;
+  5. les 4 dernières entrées du jour.
+- **Progrès**, cinq onglets :
+  - **Résumé** (par défaut) : quatre indicateurs avec leur évolution, une courbe, « À retenir », l'analyse IA ;
+  - **Conso** et **Argent** : l'essentiel, puis « Plus d'analyses » replié (graphiques secondaires, simulateur, sessions, produits) ;
+  - **Bien-être** : envies et sommeil ;
+  - **Objectifs**.
+  - Les anciennes adresses (sessions, produits, envies, sommeil) s'ouvrent dans leur onglet parent.
+- **Réglages**, trois sections :
+  - Mon suivi : habitudes, Produits & stocks, moyennes, dépenses d'avant ;
+  - Application ;
+  - Plus.
+  - La page **Produits & stocks** regroupe produits, achats, paquets, stocks et catégories.
+- **Règle** : un écran montre d'abord ce qui sert chaque jour. Toute analyse secondaire reste à un geste, sans jamais être supprimée.
+
 ## 8. Mouvement
 
 - **Courbes** : `--ease` `cubic-bezier(.22, 1, .36, 1)` et `--ease-spring` `cubic-bezier(.32, .72, 0, 1)`.

@@ -58,6 +58,31 @@ function puffRow({ p, life }) {
     life.remaining === 0 ? h('p', { class: 'hint' }, 'Le nombre annoncé est atteint : si ta puff est vide, indique « terminée » dans sa fiche pour que le coût par bouffée devienne réel.') : null);
 }
 
+/** Lignes compactes pour la carte « À suivre » de l'accueil. */
+export function followRows() {
+  const rows = [];
+  for (const pack of openPacks().slice(0, 2)) {
+    const prod = productById(pack.productId);
+    const { r, frac } = gauge(pack);
+    rows.push(followRow(pack.kind === 'tobacco' ? 'pack' : pack.kind === 'liquid' ? 'vape' : 'cbd', prod?.name || KIND_LABEL[pack.kind],
+      `≈ ${fmtU(r.remaining, pack.kind, 1)} restant${r.remaining > 1 ? 's' : ''}`, frac, () => { location.hash = '#/profile/packs'; }));
+  }
+  for (const { p, life } of activePuffs().slice(0, 2)) {
+    const days = life.daysLeft != null ? Math.round(life.daysLeft) : null;
+    rows.push(followRow('puff', p.name || 'Puff', `≈ ${fmtNum(life.remaining, 0)} bouffées${days != null ? ` · ${days <= 1 ? '< 2 j' : `~${days} j`}` : ''}`,
+      life.announced ? life.remaining / life.announced : 0, () => { location.hash = '#/profile/products'; }));
+  }
+  return rows;
+}
+
+export function followRow(artName, title, sub, frac, onclick) {
+  return h('button', { class: 'follow-row', onclick },
+    art(artName, 36),
+    h('span', { class: 'follow-main' }, h('b', null, title), frac != null ? h('span', { class: 'follow-bar' }, h('i', { style: { width: `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%` } })) : null),
+    h('span', { class: 'follow-sub' }, sub),
+    icon('chevron', 14, 'row-chevron'));
+}
+
 export function packsHomeCard() {
   const list = openPacks();
   const puffs = activePuffs();

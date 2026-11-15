@@ -15,6 +15,7 @@ import { estimateProject, hasAiKey, getAiKey, setAiKey } from '../core/ai.js';
 import { beforePerDay } from './before.js';
 import { MIN_TREND_DAYS } from '../domain/before.js';
 import { consentSettingsCard } from './analysis.js';
+import { art } from '../ui/art.js';
 
 const projects = () => state.goals.filter((g) => g.kind === 'project').sort((a, b) => Number(b.active) - Number(a.active) || (a.createdAt < b.createdAt ? 1 : -1));
 
@@ -69,6 +70,18 @@ export function projectsSection() {
 }
 
 /** Projet mis en avant sur l'accueil (le premier actif). */
+/** Ligne compacte du projet actif pour la carte « À suivre ». */
+export function homeProjectRow() {
+  const p = projects().find((x) => x.active);
+  if (!p) return null;
+  const plan = planOf(p);
+  return h('button', { class: 'follow-row', onclick: () => openProjectDetail(p) },
+    art('project', 36),
+    h('span', { class: 'follow-main' }, h('b', null, p.name || 'Mon projet'), h('span', { class: 'follow-bar' }, h('i', { style: { width: `${Math.round(plan.progress * 100)}%` } }))),
+    h('span', { class: 'follow-sub' }, `${fmtMoney(plan.saved, { digits: 0 })} / ${fmtMoney(plan.total, { digits: 0 })}`),
+    icon('chevron', 14, 'row-chevron'));
+}
+
 export function homeProjectCard() {
   const p = projects().find((x) => x.active);
   return p ? projectCard(p, true) : null;
