@@ -13,8 +13,9 @@ import { uid, CBD_FORMS, CBD_MODES, CONTEXTS, MOODS, METHODS, normalizeAccessori
 import { METHOD_CATALOG, methodOf, mechanicsOf, JOINT_COMPOSITIONS, compositionOf, components, reliabilityOf, RELIABILITY, COMPLETION, amountKeyOf, withComponent } from '../domain/methods.js';
 import { autoEstimateFor, precisionLabel } from '../domain/autoqty.js';
 import { mean } from '../domain/stats.js';
-import { duplicateRunning, finishSession, runningSessions } from '../domain/sessions.js';
+import { duplicateRunning, finishSession, runningSessions, puffMomentToExtend } from '../domain/sessions.js';
 import { openCravingForm, openNightForm, linkCraving } from './forms.js';
+import { puffLifetime } from '../domain/finance.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const nowTz = () => new Date().getTimezoneOffset();
@@ -304,19 +305,40 @@ export function openPuffPad() {
       const prod = productById(pid);
       const todayCount = () => state.entries.filter((e) => e.kind === 'consumption' && e.puffs && e.at.slice(0, 10) === dayKey()).reduce((t, e) => t + (e.puffs.count || 0), 0);
       const counter = h('b', { class: 'num-xl' }, String(todayCount()));
+      const momentLine = h('span', { class: 'muted small' });
+      const lifeLine = h('span', { class: 'muted small' });
+      const showMoment = () => {
+        const m = puffMomentToExtend(state.entries, pid, nowLocal());
+        momentLine.textContent = m ? `Moment en cours : ${m.puffs.count} bouffée${m.puffs.count > 1 ? 's' : ''} depuis ${m.at.slice(11)}` : 'Prochaine bouffée : nouveau moment';
+        const life = puffLifetime(productById(pid), state.purchases, state.entries, dayKey());
+        lifeLine.textContent = life && life.remaining != null
+          ? `≈ ${fmtNum(life.remaining, 0)} bouffées restantes sur ${fmtNum(life.announced, 0)}${life.daysLeft != null ? ` · environ ${Math.max(1, Math.round(life.daysLeft))} j à ce rythme` : ''}`
+          : '';
+      };
       const add = async (n) => {
         const cat = catById('puff');
-        const e = buildEntry(cat, clone(state.settings.quickDefaults?.puff || {}));
-        e.puffs = { count: n, productId: pid, mode: n === 1 ? 'single' : 'multi' };
-        await persistEntry(e, cat);
+        const now = nowLocal();
+        // Des bouffées rapprochées (moins de 20 min) prolongent le même moment.
+        const cur = puffMomentToExtend(state.entries, pid, now);
+        if (cur) {
+          const next = { ...clone(cur), puffs: { ...cur.puffs, count: (cur.puffs.count || 0) + n, mode: 'multi' }, endAt: now, status: 'done', updatedAt: new Date().toISOString() };
+          await save('entries', next);
+          celebrate();
+        } else {
+          const e = buildEntry(cat, clone(state.settings.quickDefaults?.puff || {}));
+          e.puffs = { count: n, productId: pid, mode: n === 1 ? 'single' : 'multi' };
+          await persistEntry(e, cat);
+        }
         haptic(8);
         counter.textContent = String(todayCount());
+        showMoment();
       };
+      showMoment();
       return h('div', { class: 'stack' },
-        h('div', { class: 'puff-head' }, counter, h('span', { class: 'muted' }, 'bouffées aujourd’hui'), prod ? h('span', { class: 'muted small' }, prod.name) : h('span', { class: 'hint warn' }, 'Aucune puff en cours : ajoute-la dans Réglages › Produits.')),
+        h('div', { class: 'puff-head' }, counter, h('span', { class: 'muted' }, 'bouffées aujourd’hui'), momentLine, lifeLine, prod ? h('span', { class: 'muted small' }, prod.name) : h('span', { class: 'hint warn' }, 'Aucune puff en cours : ajoute-la dans Réglages › Produits.')),
         h('div', { class: 'puff-grid' }, [1, 3, 5, 10].map((n) => h('button', { class: 'puff-btn', onclick: () => add(n) }, `+${n}`))),
         h('button', { class: 'btn btn-ghost btn-block', onclick: async () => { close(); await startSession('puff', { productId: pid }); } }, icon('clock', 16), 'Démarrer une session'),
-        h('p', { class: 'hint' }, 'Chaque appui crée une seule saisie : les bouffées ne sont jamais comptées deux fois.'));
+        h('p', { class: 'hint' }, 'Les bouffées notées à moins de 20 minutes d’intervalle forment un seul moment de consommation (une ligne dans le journal, avec sa durée). Elles ne sont jamais comptées deux fois.'));
     },
   });
 }

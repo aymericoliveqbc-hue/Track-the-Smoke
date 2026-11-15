@@ -41,7 +41,7 @@ export function buildPriceIndex(products = [], purchases = []) {
     if (!slot) continue;
     const price = unitPrice(p.packPrice, p.packSize);
     if (price == null) continue;
-    slot.history.push({ date: p.date, price, purchaseId: p.id });
+    slot.history.push({ date: p.date, price, purchaseId: p.id, size: isNum(p.packSize) ? p.packSize : null });
   }
   for (const slot of index.values()) slot.history.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return index;
@@ -115,6 +115,10 @@ export function entryCost(entry, ctx) {
     const prod = slot?.product;
     if (c.substance === 'liquid' && isNum(prod?.nicotineMgPerMl)) res.nicotineMg = (res.nicotineMg || 0) + c.amount * prod.nicotineMgPerMl;
     if (c.substance === 'units' && isNum(prod?.nicotinePerUnit)) res.nicotineMg = (res.nicotineMg || 0) + c.amount * prod.nicotinePerUnit;
+    if (c.substance === 'puffs') {
+      const perPuff = puffNicotinePerPuff(prod, slot, day);
+      if (perPuff != null) res.nicotineMg = (res.nicotineMg || 0) + c.amount * perPuff;
+    }
   }
 
   for (const a of normalizeAccessories(entry.accessories)) {
@@ -129,6 +133,20 @@ export function entryCost(entry, ctx) {
   }
   res.total += res.accessories;
   return res;
+}
+
+/**
+ * Nicotine contenue par bouffée d'une puff : nicotine totale (indiquée, ou
+ * ml × mg/ml) ÷ bouffées annoncées. null si une donnée manque (rien d'inventé).
+ */
+export function puffNicotinePerPuff(prod, slot, day) {
+  if (!prod) return null;
+  const total = isNum(prod.nicotineTotalMg) ? prod.nicotineTotalMg
+    : isNum(prod.puffMl) && isNum(prod.nicotineMgPerMl) ? prod.puffMl * prod.nicotineMgPerMl : null;
+  let size = null;
+  for (const h of slot?.history || []) if (h.date <= day && isNum(h.size)) size = h.size;
+  if (size == null) size = isNum(prod.refPackSize) ? prod.refPackSize : (slot?.history || []).find((h) => isNum(h.size))?.size ?? null;
+  return total != null && size > 0 ? total / size : null;
 }
 
 /**

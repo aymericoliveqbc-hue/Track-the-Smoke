@@ -52,7 +52,7 @@ export function entryRow(e, { showDate = false } = {}) {
   if (e.quantity && isNum(e.quantity.amount)) parts.push(h('span', null, `${fmtQty(e.quantity.amount, e.quantity.unit)}`));
   const dur = sessionMinutes(e);
   if (e.status === 'running') parts.push(h('span', { class: 'live' }, 'en cours'));
-  else if (dur != null) parts.push(h('span', null, formatDuration(dur)));
+  else if (dur != null && dur >= 1) parts.push(h('span', null, formatDuration(dur)));
   if (e.completion && e.completion !== 'done') parts.push(h('span', null, labelOf(COMPLETION, e.completion).toLowerCase()));
   if (e.exceptional) parts.push(badge('exceptionnelle', 'muted'));
   if (e.context) parts.push(h('span', null, labelOf(CONTEXTS, e.context)));

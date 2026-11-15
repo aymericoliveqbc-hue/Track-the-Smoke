@@ -20,6 +20,8 @@ import { computeStock, productFinance } from '../domain/stock.js';
 import { moleculeLabel, productKindOf } from '../domain/models.js';
 import { renderGoals } from './goals.js';
 import { beforeMoneyCard } from './before.js';
+import { occasionStarts } from '../domain/occasions.js';
+import { monthForecast, FORECAST_MIN_DAYS } from '../domain/finance.js';
 
 const TABS = [
   { id: 'conso', label: 'Conso' }, { id: 'money', label: 'Argent' }, { id: 'sessions', label: 'Sessions' },
@@ -118,7 +120,7 @@ function conso() {
   const gram = series.length <= 31
     ? series.map((p) => ({ label: String(Number(p.day.slice(8))), tip: formatDayShort(p.day), parts: p.value ? gramKeys.map(([, fn]) => fn(p.value)) : null }))
     : (() => { const m = new Map(); for (const p of series) { if (!p.value) continue; const k = startOfWeek(p.day); const v = m.get(k) || gramKeys.map(() => 0); gramKeys.forEach(([, fn], i) => { v[i] += fn(p.value); }); m.set(k, v); } return [...m.entries()].map(([k, v]) => ({ label: `${Number(k.slice(8))}/${Number(k.slice(5, 7))}`, tip: `Semaine du ${formatDayShort(k)}`, parts: v })); })();
-  const cons = entriesIn(state.entries, s.coverage).filter(isConsumption);
+  const cons = occasionStarts(entriesIn(state.entries, s.coverage));
   const parts = byDayPart(cons);
   const ws = weekSplit(state.entries, r, ctx, measures.count);
   const mols = byMolecule(state.entries, r, ctx, moleculeLabel);
@@ -129,6 +131,7 @@ function conso() {
       big(fmtNum(s.counts.total, 0), `en ${d} jour${d > 1 ? 's' : ''}`),
       s.counts.exceptional ? big(fmtNum(s.counts.exceptional, 0), 'exceptionnelles') : null),
     ...rows),
+    equivCard(s, prev, d, r, ctx),
     methods.length ? card(head('Par méthode'),
       splitBar(top4(methods.map(([id, n]) => ({ label: catName(id), value: n }))).map((x, i) => ({ ...x, color: PALETTE[i] || COLORS.muted })), (v) => fmtNum(v, 0)),
       h('p', { class: 'hint' }, [
@@ -141,6 +144,40 @@ function conso() {
     cons.length ? card(head('Tes moments'), splitBar(DAY_PARTS.map((p, i) => ({ label: p.label, value: parts[p.id], color: PALETTE[i] })), (v) => fmtNum(v, 0)),
       ws && ws.weekdayDays && ws.weekendDays ? h('p', { class: 'hint' }, `En semaine : ${fmtNum(ws.weekday, 1)} / jour · le week-end : ${fmtNum(ws.weekend, 1)} / jour.`) : null) : null,
     ins.length ? card(head('À retenir'), h('div', { class: 'insights' }, ins.map((i) => h('div', { class: `insight insight-${i.tone}` }, icon(i.tone === 'positive' ? 'sparkle' : 'info', 16), h('p', null, i.text))))) : null);
+}
+
+/** Équivalent cigarette : unité commune pour comparer des méthodes différentes. */
+function equivCard(s, prev, d, r, ctx) {
+  const q = s.cigEq;
+  if (!q.total && !q.unconverted) return null;
+  const perDay = q.total / d;
+  let trend = null;
+  if (prev.coverage && prev.cigEq.total) {
+    const before = prev.cigEq.total / prev.coverage.days;
+    const pct = Math.round(((perDay - before) / before) * 100);
+    trend = pct <= -5 ? { good: true, text: `${Math.abs(pct)} % de moins qu’avant` } : pct >= 5 ? { good: false, text: `${pct} % de plus qu’avant` } : { good: true, text: 'Stable' };
+  }
+  const exp = s.exposure;
+  const kinds = [['Fumée (combustion)', exp.smoke, COLORS.orange], ['Vapeur', exp.vapor, COLORS.blue], ['Autre', exp.other, COLORS.green]].filter(([, v]) => v > 0);
+  const reasons = Object.entries(q.reasons).map(([k, n]) => `${n} ${k}`).join(' · ');
+  const series = compact(dailySeries(state.entries, r, ctx, measures.cigEq(ctx.equiv)));
+  return card(head('Équivalent cigarette', h('a', { class: 'link', href: '#/profile/averages' }, 'Régler')),
+    h('div', { class: 'big-row' },
+      big(`≈ ${fmtNum(perDay, 1)}`, 'éq. cigarette / jour', trend ? h('span', { class: trend.good ? 'up-good' : '' }, trend.text) : null),
+      big(`≈ ${fmtNum(q.total, 0)}`, `en ${d} jour${d > 1 ? 's' : ''}`)),
+    series.some((p) => p.value) ? barChart(series, { color: COLORS.orange, format: (v) => fmtNum(v, 1), height: 120, aria: 'Équivalent cigarette par jour' }) : null,
+    kinds.length > 1 ? splitBar(kinds.map(([label, value, color]) => ({ label, value, color })), (v) => `${fmtNum(v, 0)} moment${v > 1 ? 's' : ''}`) : null,
+    h('p', { class: 'hint' }, 'Repère pour comparer des méthodes différentes (tabac et nicotine) : une cigarette = 1, une roulée ou un joint selon les grammes de tabac, une puff selon les bouffées. Le CBD ne contient pas de nicotine. Ordres de grandeur réglables, pas une mesure médicale.'),
+    q.unconverted ? h('p', { class: 'hint warn' }, `Non converti : ${reasons}. Renseigne l’équivalence dans Réglages › Mes moyennes pour l’inclure.`) : null);
+}
+
+/** Prévision de fin de mois (seulement après une semaine de suivi). */
+function forecastRow(entries, ctx) {
+  const m = monthForecast(entries, ctx);
+  if (!m.ready) return h('p', { class: 'hint' }, `Prévision de fin de mois disponible après ${FORECAST_MIN_DAYS} jours de suivi (${m.daysTracked}/${FORECAST_MIN_DAYS}).`);
+  return h('div', { class: 'big-row' },
+    big(`≈ ${fmtMoney(m.forecast, { digits: 0 })}`, 'prévu à la fin du mois', h('span', null, `au rythme des 14 derniers jours (${fmtMoney(m.perDay)} / jour)`)),
+    big(fmtMoney(m.perDay * 30.44, { digits: 0 }), 'sur 30 jours à ce rythme'));
 }
 
 function reliability(agg) {
@@ -173,6 +210,7 @@ function money() {
   return h('div', { class: 'stack' },
     card(h('div', { class: 'big-row' }, big(fmtMoney(f.today), 'aujourd’hui'), big(fmtMoney(f.week, { digits: 0 }), '7 derniers jours'), big(fmtMoney(f.month, { digits: 0 }), 'ce mois')),
       h('div', { class: 'big-row' }, big(fmtMoney(f.year, { digits: 0 }), 'cette année'), big(f.avgDaily != null ? fmtMoney(f.avgDaily) : '—', 'par jour en moyenne'), big(f.avgMonthly != null ? fmtMoney(f.avgMonthly, { digits: 0 }) : '—', 'par mois en moyenne')),
+      forecastRow(state.entries, ctx),
       f.incomplete ? h('p', { class: 'hint' }, `${f.incomplete} consommation(s) sans prix : complète tes produits pour un total exact.`) : null),
     beforeMoneyCard(),
     win.length ? card(head('Économies réalisées', h('span', { class: 'badge badge-green' }, 'réel')),
@@ -204,7 +242,7 @@ function sessions() {
   const r = range();
   const st = sessionStats(state.entries, r, ctx, { categoryLabel: catName, productLabel: (id) => productById(id)?.name || 'Produit' });
   if (!st || !st.count) return card(emptyState({ icon: 'timer', title: 'Pas encore de sessions', text: 'Appuie sur « Commencer » (vape, chicha…) ou ajoute une heure de fin à une consommation pour voir tes durées.' }));
-  const cons = entriesIn(state.entries, st.coverage).filter(isConsumption);
+  const cons = occasionStarts(entriesIn(state.entries, st.coverage));
   return h('div', { class: 'stack' },
     card(h('div', { class: 'big-row' },
       big(fmtNum(st.count, 0), 'consommations'),

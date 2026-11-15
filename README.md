@@ -50,6 +50,7 @@ Les données d'une version précédente sont **migrées automatiquement** (insta
 ## Documentation
 
 - Technique : [`docs/TECHNICAL.md`](docs/TECHNICAL.md)
+- Audit de précision (comptage, équivalent cigarette, prévisions) : [`docs/AUDIT-PRECISION.md`](docs/AUDIT-PRECISION.md)
 - Système de design (couleurs, typographie, illustrations, composants, mouvement) : [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md)
 
 > Cette application est un outil de suivi personnel. Elle ne fournit aucun diagnostic médical et ne remplace pas un professionnel de santé.

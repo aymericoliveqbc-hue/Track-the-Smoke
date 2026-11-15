@@ -299,8 +299,9 @@ const settingsV2 = migrated.meta.find((m) => m.id === 'settings');
 ok(settingsV2.schema === 2 || settingsV2.schemaVersion === 2 || migrated.meta.some((m) => (m.schema ?? m.schemaVersion) === 2), 'TEST 8 schéma migré en version 2');
 ok(settingsV2.currency === v1.settings.currency && settingsV2.trackingStart === v1.settings.trackingStart, 'TEST 8 réglages conservés');
 ok(migrated.backups.some((b) => b.id === 'backup_premigration_v2'), 'TEST 8 instantané avant migration conservé');
-await p5.goto(`${URL_BASE}/#/home`); await p5.waitForTimeout(400);
-ok(/0,55\s*g tabac/.test(await hero(p5)), 'TEST 8 statistiques identiques après migration (0,55 g de tabac)');
+// Indépendant de la date du jour : résumé de la journée des saisies V1 dans le journal.
+await p5.goto(`${URL_BASE}/#/journal`); await p5.waitForTimeout(500);
+ok(/0,55\s*g tabac/.test(await p5.locator('.day-sum').allInnerTexts().then((t) => t.join(' | '))), 'TEST 8 statistiques identiques après migration (0,55 g de tabac)');
 // TEST 9 : retirer « Joint » des habitudes
 await p5.goto(`${URL_BASE}/#/profile`); await p5.waitForTimeout(400);
 await p5.click('text=Mes habitudes'); await p5.waitForTimeout(400);

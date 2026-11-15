@@ -6,6 +6,7 @@ import { fmtGrams, fmtNum } from '../core/format.js';
 import { coverage, entriesIn, isConsumption, isCraving, byWeekday, summarize, mean } from './stats.js';
 import { computeNight } from './sleep.js';
 import { TRIGGERS, labelOf } from './models.js';
+import { occasionStarts } from './occasions.js';
 
 const WD_LONG = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 
@@ -96,7 +97,7 @@ export function generateInsights(state, ctx) {
   const r30 = { start: addDays(today, -29), end: today };
   const cov30 = coverage(r30, ctx.trackingStart, today);
   if (cov30 && cov30.days >= 21) {
-    const cons = entriesIn(entries, cov30).filter(isConsumption);
+    const cons = occasionStarts(entriesIn(entries, cov30));
     if (cons.length >= 20) {
       const wd = byWeekday(cons, cov30);
       let min = 0;

@@ -3,7 +3,10 @@
 //
 //  avant / mois = paquets de tabac × prix du paquet
 //               + grammes de CBD × prix au gramme
+//               + paquets de cigarettes × prix, puffs × prix, ml d'e-liquide × prix/ml
 //               + feuilles & filtres (€ / mois)
+//  La tendance « maintenant » n'est affichée qu'après MIN_TREND_DAYS jours de
+//  suivi : avant, une seule journée ferait des projections trompeuses.
 //  économisé    = avant / jour × jours écoulés − dépenses réelles
 //  (la journée en cours compte au prorata de l'heure : l'économie « monte »
 //   en direct si l'on consomme moins que d'habitude).
@@ -13,11 +16,15 @@ import { isNum, round2 } from '../core/format.js';
 import { summarize, entriesIn, isConsumption, coverage } from './stats.js';
 
 export const DAYS_PER_MONTH = 30.44;
+export const MIN_TREND_DAYS = 7;
 
 export function emptyBefore() {
   return {
     tobaccoPacksPerMonth: null, tobaccoPackPrice: null, tobaccoPackSize: null,
     cbdGramsPerMonth: null, cbdPricePerGram: null,
+    cigPacksPerMonth: null, cigPackPrice: null,
+    puffsPerMonth: null, puffPrice: null,
+    liquidMlPerMonth: null, liquidPricePerMl: null,
     accessoriesPerMonth: null, startDate: null,
   };
 }
@@ -30,10 +37,15 @@ export function beforeMonthly(b) {
   const tobacco = n(b.tobaccoPacksPerMonth) * n(b.tobaccoPackPrice);
   const cbd = n(b.cbdGramsPerMonth) * n(b.cbdPricePerGram);
   const accessories = n(b.accessoriesPerMonth);
-  const total = tobacco + cbd + accessories;
+  const cigarettes = n(b.cigPacksPerMonth) * n(b.cigPackPrice);
+  const puffs = n(b.puffsPerMonth) * n(b.puffPrice);
+  const liquid = n(b.liquidMlPerMonth) * n(b.liquidPricePerMl);
+  const other = cigarettes + puffs + liquid;
+  const total = tobacco + cbd + other + accessories;
   if (!total) return null;
   return {
     tobacco: round2(tobacco), cbd: round2(cbd), accessories: round2(accessories), total: round2(total),
+    cigarettes: round2(cigarettes), puffs: round2(puffs), liquid: round2(liquid), other: round2(other),
     perDay: total / DAYS_PER_MONTH,
     tobaccoGramsPerMonth: n(b.tobaccoPacksPerMonth) * n(b.tobaccoPackSize) || null,
     cbdGramsPerMonth: n(b.cbdGramsPerMonth) || null,

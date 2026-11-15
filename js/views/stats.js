@@ -22,6 +22,7 @@ import { realizedSavings } from '../domain/goals.js';
 import { generateInsights } from '../domain/insights.js';
 import { purchaseTotal, purchaseQuantity } from '../domain/costs.js';
 import { CAT, CONTEXTS, MOODS, labelOf } from '../domain/models.js';
+import { occasionStarts } from '../domain/occasions.js';
 
 export const TABS = [
   { id: 'overview', label: 'Synthèse' },
@@ -289,7 +290,7 @@ function time() {
   const range = currentRange();
   const cov = coverage(range, ctx.trackingStart, today);
   if (!cov) return card(emptyState({ title: 'Pas de suivi sur cette période' }));
-  const cons = entriesIn(state.entries, cov).filter(isConsumption);
+  const cons = occasionStarts(entriesIn(state.entries, cov));
   if (!cons.length) return card(emptyState({ title: 'Aucune consommation sur la période' }));
   const wd = byWeekday(cons, cov);
   const parts = byDayPart(cons);
@@ -500,7 +501,7 @@ function behaviour() {
   const cov = coverage(range, ctx.trackingStart, today);
   const ins = generateInsights(state, ctx);
   if (!cov) return card(emptyState({ title: 'Pas de suivi sur cette période' }));
-  const cons = entriesIn(state.entries, cov).filter(isConsumption);
+  const cons = occasionStarts(entriesIn(state.entries, cov));
   const cr = entriesIn(state.entries, cov).filter(isCraving);
   // Habitudes récurrentes : (catégorie, heure) présentes un grand nombre de jours.
   const slots = new Map();

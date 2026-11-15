@@ -9,6 +9,7 @@ import { addDays, diffDays, daysBetween, minutesOfDay, nowLocal, minutesSince, m
 import { isNum } from '../core/format.js';
 import { summarize, coverage, entriesIn, isConsumption, lastWhere, mean } from './stats.js';
 import { sinceLastConsumption } from './sessions.js';
+import { occasionStarts } from './occasions.js';
 import { uid } from './models.js';
 
 /* ------------------------------------------------------------------ */
@@ -29,6 +30,8 @@ export function computeBaseline(entries, range, ctx, source = 'observation') {
     jointsPerDay: s.counts.joint / d,
     rolledPerDay: s.counts.rolled / d,
     consumptionsPerDay: s.counts.total / d,
+    cigEqPerDay: ctx.equiv ? s.cigEq.total / d : null,
+    cigEqUnconverted: s.cigEq.unconverted,
     costPerDay: s.cost.total / d,
     tobaccoCostPerDay: s.cost.tobacco / d,
     cbdCostPerDay: s.cost.cbd / d,
@@ -70,6 +73,7 @@ export const GOAL_METRICS = [
   { id: 'cbd_g', label: 'CBD', unit: 'g / jour', dir: 'down', track: 'cbd', base: 'cbdPerDay' },
   { id: 'joints', label: 'Joints', unit: 'joints / jour', dir: 'down', track: 'cbd', base: 'jointsPerDay' },
   { id: 'rolled', label: 'Roulées', unit: 'roulées / jour', dir: 'down', track: 'tobacco', base: 'rolledPerDay' },
+  { id: 'cig_eq', label: 'Équivalent cigarette', unit: 'éq. cigarette / jour', dir: 'down', track: 'tobacco', base: 'cigEqPerDay' },
   { id: 'spend', label: 'Budget', unit: '€ / semaine', dir: 'down', track: 'budget', base: 'costPerDay', weekly: true },
   { id: 'resisted_share', label: 'Envies résistées', unit: '% des envies', dir: 'up', track: 'cravings', base: 'resistedShare', pct: true },
   { id: 'first_hour', label: 'Première consommation', unit: 'heure', dir: 'up', track: 'habits', base: 'firstHourMin', time: true },
@@ -117,10 +121,11 @@ export function measureMetric(metric, entries, range, ctx) {
     case 'joints': return { value: s.counts.joint / d, coverage: cov };
     case 'rolled': return { value: s.counts.rolled / d, coverage: cov };
     case 'spend': return { value: (s.cost.total / d) * 7, coverage: cov, missing: s.cost.incomplete };
+    case 'cig_eq': return { value: s.cigEq.total / d, coverage: cov, missing: s.cigEq.unconverted };
     case 'resisted_share': return { value: s.cravings.total ? s.cravings.resisted / s.cravings.total : null, coverage: cov, n: s.cravings.total };
     case 'first_hour': { const m = mean(firstConsumptionTimes(entries, cov)); return { value: m.value, coverage: cov, n: m.n }; }
     case 'interval': {
-      const starts = entriesIn(entries, cov).filter(isConsumption).map((e) => e.at).sort();
+      const starts = occasionStarts(entriesIn(entries, cov)).map((e) => e.at).sort();
       const iv = [];
       for (let i = 1; i < starts.length; i++) { const d = minutesBetween(starts[i - 1], starts[i]); if (d != null && d < 16 * 60) iv.push(d); }
       const m = mean(iv); return { value: m.value, coverage: cov, n: m.n };

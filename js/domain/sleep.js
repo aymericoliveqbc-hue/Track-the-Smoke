@@ -8,6 +8,7 @@
 import { addDays, minutesFromNoon, minutesOfDay, hm, daysBetween } from '../core/dates.js';
 import { isNum } from '../core/format.js';
 import { isConsumption, isCraving, mean, sum } from './stats.js';
+import { occasionStarts } from './occasions.js';
 
 export const EVENING_START_MIN = 18 * 60; // la « soirée » commence à 18 h
 
@@ -76,7 +77,7 @@ export function nightContext(night, entries) {
     if (d === D) return bed != null && bed >= 12 * 60 ? m >= bed : false;
     return false;
   });
-  const cons = (l) => l.filter(isConsumption);
+  const cons = (l) => occasionStarts(l);
   return {
     day: {
       count: cons(dayList).length,

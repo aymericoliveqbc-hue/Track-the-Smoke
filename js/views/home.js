@@ -88,8 +88,10 @@ function todayCard(ctx, today) {
       h('span', { class: 'hero-num count-up', 'data-value': total }, String(total)),
       h('span', { class: 'hero-unit' }, total > 1 ? 'consommations' : 'consommation')),
     methods.length ? h('div', { class: 'hero-methods' }, methods.map(([id, n]) => h('span', { class: `hero-chip ${n ? '' : 'zero'}` },
-      art(catById(id)?.icon || 'custom', 22), h('b', null, fmtNum(n, 0)), ' ', shortName(id, n)))) : null,
-    h('p', { class: 'hero-qty' }, heroQuantities(s).filter((q) => !q.includes('€')).join(' · ') || 'Aucune quantité aujourd’hui'),
+      art(catById(id)?.icon || 'custom', 22), ...(id === 'puff' && s.puffs
+        ? [h('b', null, fmtNum(s.puffs, 0)), ` bouffée${s.puffs > 1 ? 's' : ''}`]
+        : [h('b', null, fmtNum(n, 0)), ' ', shortName(id, n)])))) : null,
+    h('p', { class: 'hero-qty' }, [...heroQuantities(s).filter((q) => !q.includes('€')), s.cigEq.total > 0 ? `≈ ${fmtNum(s.cigEq.total, 1)} éq. cigarette` : null].filter(Boolean).join(' · ') || 'Aucune quantité aujourd’hui'),
     h('div', { class: 'hero-metrics' },
       metric(s.cost.total > 0 ? fmtMoney(s.cost.total) : '0 €', 'dépensé'),
       metric(String(s.cravings.resisted), s.cravings.resisted > 1 ? 'envies résistées' : 'envie résistée'),

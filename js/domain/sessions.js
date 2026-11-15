@@ -8,11 +8,28 @@
 
 import { minutesBetween } from '../core/dates.js';
 import { coverage, entriesIn, isConsumption, sessionMinutes, mean } from './stats.js';
+import { occasionStarts, PUFF_GAP_MIN } from './occasions.js';
 
 export const isRunning = (e) => e.kind === 'consumption' && e.status === 'running';
 
 export function runningSessions(entries) {
   return entries.filter(isRunning).sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+
+/**
+ * Moment de puff à prolonger : dernière saisie de bouffées de la même puff,
+ * terminée il y a au plus PUFF_GAP_MIN minutes (sinon null : nouveau moment).
+ */
+export function puffMomentToExtend(entries, productId, now, gapMin = PUFF_GAP_MIN) {
+  let best = null;
+  for (const e of entries) {
+    if (e.kind !== 'consumption' || e.categoryId !== 'puff' || e.status === 'running' || !e.puffs || e.at > now) continue;
+    if ((e.puffs.productId || null) !== (productId || null)) continue;
+    if (!best || endOf(e) > endOf(best)) best = e;
+  }
+  if (!best) return null;
+  const gap = minutesBetween(endOf(best), now);
+  return gap != null && gap >= 0 && gap <= gapMin ? best : null;
 }
 
 /** Moment où une consommation s'est terminée : heure de fin si renseignée, sinon heure de début. */
@@ -70,7 +87,7 @@ export function finishSession(e, endAt, { completion = 'done' } = {}) {
 export function sessionStats(entries, range, ctx, { categoryLabel = (id) => id, productLabel = (id) => id } = {}) {
   const cov = coverage(range, ctx.trackingStart, ctx.today);
   if (!cov) return null;
-  const list = entriesIn(entries, cov).filter((e) => isConsumption(e) && e.status !== 'running').sort((a, b) => (a.at < b.at ? -1 : 1));
+  const list = occasionStarts(entriesIn(entries, cov).filter((e) => isConsumption(e) && e.status !== 'running')).sort((a, b) => (a.at < b.at ? -1 : 1));
   const timed = list.filter((e) => sessionMinutes(e) != null);
   const group = (keyFn, labelFn) => {
     const m = new Map();

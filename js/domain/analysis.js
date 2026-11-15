@@ -13,6 +13,7 @@ import { cravingStats } from './cravings.js';
 import { sessionStats } from './sessions.js';
 import { sleepStats } from './sleep.js';
 import { methodOf } from './methods.js';
+import { occasionStarts } from './occasions.js';
 
 const r1 = (x) => (isNum(x) ? round1(x) : null);
 const r2 = (x) => (isNum(x) ? round2(x) : null);
@@ -44,6 +45,8 @@ function periodBlock(s, days) {
     cigarettes: s.units.cigarettes || null,
     cigares: s.units.cigars || null,
     bouffees: s.puffs || null,
+    equivalentCigarettes: s.cigEq.total ? { total: r1(s.cigEq.total), parJour: days ? r2(s.cigEq.total / days) : null, nonConverties: s.cigEq.unconverted } : null,
+    moments: { fumee: s.exposure.smoke, vapeur: s.exposure.vapor, autre: s.exposure.other },
     depense: r2(s.cost.total),
     consommationsSansPrix: s.cost.incomplete,
   };
@@ -84,7 +87,7 @@ export function buildAnalysisPayload(data, range, ctx, opts = {}) {
   const cur = summarize(data.entries, cov, ctx);
   const prev = prevCov ? summarize(data.entries, prevCov, ctx) : null;
 
-  const list = entriesIn(data.entries, cov).filter(isConsumption);
+  const list = occasionStarts(entriesIn(data.entries, cov));
   const parts = byDayPart(list);
   const cs = cravingStats(data.entries, cov, ctx);
   const ss = sessionStats(data.entries, cov, ctx, { categoryLabel: labelOf });

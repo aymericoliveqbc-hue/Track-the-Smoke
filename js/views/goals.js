@@ -84,13 +84,17 @@ async function startObservation(days) {
 function baselineCard(b) {
   return card(cardHead('Ta référence', badge(b.source === 'observation' ? 'observation' : b.source === 'manuelle' ? 'manuelle' : 'période', 'muted')),
     h('p', { class: 'muted small' }, `${formatDayShort(b.from)} → ${formatDayShort(b.to)} · ${b.days} jour(s)`),
-    h('div', { class: 'mini-grid' },
-      h('div', null, h('b', null, fmtGrams(b.tobaccoPerDay)), h('span', null, 'tabac / jour')),
-      h('div', null, h('b', null, fmtGrams(b.cbdPerDay)), h('span', null, 'CBD / jour')),
-      h('div', null, h('b', null, fmtNum(b.jointsPerDay, 1)), h('span', null, 'joints / jour')),
-      h('div', null, h('b', null, fmtNum(b.rolledPerDay, 1)), h('span', null, 'roulées / jour')),
-      h('div', null, h('b', null, fmtMoney(b.costPerDay)), h('span', null, 'dépense / jour')),
-      h('div', null, h('b', null, fmtNum(b.cravingsPerDay, 1)), h('span', null, 'envies / jour'))),
+    h('div', { class: 'mini-grid' }, [
+      [fmtNum(b.consumptionsPerDay, 1), 'moments / jour', isNum(b.consumptionsPerDay)],
+      [`≈ ${fmtNum(b.cigEqPerDay, 1)}`, 'éq. cigarette / jour', b.cigEqPerDay > 0],
+      [fmtGrams(b.tobaccoPerDay), 'tabac / jour', b.tobaccoPerDay > 0],
+      [fmtGrams(b.cbdPerDay), 'CBD / jour', b.cbdPerDay > 0],
+      [fmtNum(b.jointsPerDay, 1), 'joints / jour', b.jointsPerDay > 0],
+      [fmtNum(b.rolledPerDay, 1), 'roulées / jour', b.rolledPerDay > 0],
+      [fmtMoney(b.costPerDay), 'dépense / jour', true],
+      [fmtNum(b.cravingsPerDay, 1), 'envies / jour', true],
+    ].filter(([, , show]) => show).map(([v, l]) => h('div', null, h('b', null, v), h('span', null, l)))),
+    b.days < 7 ? h('p', { class: 'hint warn' }, `Référence établie sur ${b.days} jour${b.days > 1 ? 's' : ''} seulement : un jour inhabituel pèse beaucoup. Recalcule-la après au moins une semaine de suivi pour des comparaisons fiables.`) : null,
     b.missingQuantities || b.incompleteCosts ? h('p', { class: 'hint warn' }, `Référence basée sur des données incomplètes : ${b.missingQuantities} quantité(s) et ${b.incompleteCosts} coût(s) manquants.`) : null,
     h('button', { class: 'btn btn-ghost btn-sm', onclick: () => openBaselineSheet() }, icon('edit', 14), 'Recalculer sur une autre période'));
 }

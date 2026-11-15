@@ -10,7 +10,7 @@ import { state, derived, productById, catById } from '../core/store.js';
 import {
   relativeDay, addMonths, startOfMonth, endOfMonth, daysBetween, weekday, WEEKDAYS_LETTER, MONTHS, formatDayLong, dayKey, addDays,
 } from '../core/dates.js';
-import { fmtGrams, fmtMoney, fmtNum, isNum } from '../core/format.js';
+import { fmtGrams, fmtMoney, fmtNum, isNum, UNITS } from '../core/format.js';
 import { summarize } from '../domain/stats.js';
 import { computeNight } from '../domain/sleep.js';
 import { labelOf, CONTEXTS, MOODS, TRIGGERS, moleculeLabel } from '../domain/models.js';
@@ -75,7 +75,7 @@ function purchaseRow(p) {
   return h('button', { class: 'tl-item ev-purchase', onclick: () => openPurchaseForm({ purchase: p }) },
     h('span', { class: 'tl-time' }, 'achat'),
     art('purchase', 40),
-    h('span', { class: 'tl-main' }, h('span', { class: 'tl-title' }, prod?.name || 'Achat'), h('span', { class: 'tl-sub' }, `${p.packCount > 1 ? `${p.packCount} × ` : ''}${fmtNum(p.packSize, 1)} ${prod?.kind === 'accessory' || prod?.kind === 'cigarettes' ? 'u.' : prod?.unit || ''}${p.supplier ? ' · ' + p.supplier : ''}`)),
+    h('span', { class: 'tl-main' }, h('span', { class: 'tl-title' }, prod?.name || 'Achat'), h('span', { class: 'tl-sub' }, `${p.packCount > 1 ? `${p.packCount} × ` : ''}${fmtNum(p.packSize, 1)} ${prod?.kind === 'accessory' || prod?.kind === 'cigarettes' ? 'u.' : UNITS[prod?.unit]?.short || prod?.unit || ''}${p.supplier ? ' · ' + p.supplier : ''}`)),
     h('span', { class: 'tl-cost' }, fmtMoney((p.packPrice || 0) * (p.packCount || 1))));
 }
 

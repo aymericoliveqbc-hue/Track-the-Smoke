@@ -134,3 +134,51 @@ export function mostUsedMethod(entries, range, ctx) {
   const top = Object.entries(s.counts.byCategory).sort((a, b) => b[1] - a[1]);
   return { top: top[0]?.[0] || null, split: top, total: s.counts.total };
 }
+
+/* ------------------------------------------------------------------ */
+/* Prévisions (seulement avec assez de données)                        */
+/* ------------------------------------------------------------------ */
+
+export const FORECAST_MIN_DAYS = 7;
+
+/**
+ * Dépense prévue à la fin du mois : dépensé depuis le 1er + rythme des 14
+ * derniers jours suivis × jours restants. null avant FORECAST_MIN_DAYS jours.
+ */
+export function monthForecast(entries, ctx) {
+  const t = ctx.today;
+  const first = `${t.slice(0, 7)}-01`;
+  const recent = summarize(entries, { start: addDays(t, -13), end: t }, ctx);
+  if (!recent.coverage || recent.coverage.days < FORECAST_MIN_DAYS) return { ready: false, daysTracked: recent.coverage?.days || 0 };
+  const spent = summarize(entries, { start: first, end: t }, ctx).cost.total;
+  const [y, m] = t.split('-').map(Number);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const remaining = daysInMonth - Number(t.slice(8, 10));
+  const perDay = recent.cost.total / recent.coverage.days;
+  return { ready: true, spent, perDay, remaining, forecast: spent + perDay * remaining, incomplete: recent.cost.incomplete };
+}
+
+/**
+ * Durée de vie d'une puff : bouffées annoncées − bouffées enregistrées depuis
+ * l'ouverture (ou l'achat), et jours restants au rythme des 7 derniers jours.
+ */
+export function puffLifetime(product, purchases, entries, today) {
+  if (!product || product.kind !== 'puff' || product.finishedAt) return null;
+  const buys = purchases.filter((p) => p.productId === product.id).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const lastBuy = buys[buys.length - 1];
+  const announced = isNum(lastBuy?.packSize) ? lastBuy.packSize : isNum(product.refPackSize) ? product.refPackSize : null;
+  const since = product.openedAt?.slice(0, 10) || lastBuy?.date || null;
+  if (!isNum(announced) || !since) return { announced, recorded: null, remaining: null, daysLeft: null };
+  const mine = entries.filter((e) => e.kind === 'consumption' && e.puffs?.productId === product.id && e.at.slice(0, 10) >= since);
+  const recorded = mine.reduce((t, e) => t + (e.puffs.count || 0), 0);
+  const remaining = Math.max(0, announced - recorded);
+  const from = addDays(today, -6) > since ? addDays(today, -6) : since;
+  const days = Math.round((Date.parse(today) - Date.parse(from)) / 864e5) + 1;
+  const last7 = mine.filter((e) => e.at.slice(0, 10) >= from).reduce((t, e) => t + (e.puffs.count || 0), 0);
+  const perDay = days > 0 ? last7 / days : null;
+  return {
+    announced, recorded, remaining, perDay, since,
+    daysLeft: perDay > 0 ? remaining / perDay : null,
+    reliable: days >= 3 && last7 > 0, // rythme trop court sinon : la durée reste indicative
+  };
+}

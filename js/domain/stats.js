@@ -11,6 +11,8 @@ import { addDays, daysBetween, diffDays, hourOf, weekday, dayPart, startOfWeek, 
 import { isNum } from '../core/format.js';
 import { CAT } from './models.js';
 import { components, moleculeClass } from './methods.js';
+import { continuations, countOccasions, occasionStarts } from './occasions.js';
+import { cigEquivalent, exposureOf } from './equivalence.js';
 
 export const isConsumption = (e) => e.kind === 'consumption';
 export const isCraving = (e) => e.kind === 'craving';
@@ -71,15 +73,21 @@ export function summarize(entries, range, ctx, opts = {}) {
   const COST_KEYS = ['tobacco', 'cbd', 'thc', 'unknown', 'liquid', 'cigarettes', 'cigars', 'puffs', 'accessories'];
   const s = {
     range, coverage: cov,
-    counts: { total: 0, joint: 0, rolled: 0, cbd: 0, custom: 0, byCategory: {}, exceptional: 0, running: 0 },
+    // counts.* = MOMENTS de consommation (les bouffées rapprochées d'une puff
+    // forment un seul moment) ; counts.entries = saisies brutes.
+    counts: { total: 0, entries: 0, joint: 0, rolled: 0, cbd: 0, custom: 0, byCategory: {}, exceptional: 0, running: 0 },
     tobacco: qtyAgg(), tobaccoJoint: qtyAgg(), tobaccoRolled: qtyAgg(),
     cbd: qtyAgg(), cbdJoint: qtyAgg(), cbdOther: {},
     thc: qtyAgg(), unknownCannabis: qtyAgg(), liquid: qtyAgg(),
     units: { cigarettes: 0, cigars: 0 }, puffs: 0, nicotineMg: 0, nicotineN: 0,
     sessions: { timed: 0, totalMin: 0 },
+    // Équivalent cigarette (si ctx.equiv) et exposition par moments : fumée / vapeur / autre.
+    cigEq: { total: 0, unconverted: 0, reasons: {}, byCategory: {} },
+    exposure: { smoke: 0, vapor: 0, other: 0 },
     cost: { total: 0, incomplete: 0, entries: 0, byCategory: {}, ...Object.fromEntries(COST_KEYS.map((k) => [k, 0])) },
     cravings: { total: 0, resisted: 0, consumed: 0, intensitySum: 0, intensityN: 0, durationSum: 0, durationN: 0, avgIntensity: null, avgDuration: null },
   };
+  const cont = continuations(list);
   for (const e of list) {
     if (isCraving(e)) {
       const c = s.cravings;
@@ -91,13 +99,23 @@ export function summarize(entries, range, ctx, opts = {}) {
     }
     if (!isConsumption(e)) continue;
     if (e.status === 'running') s.counts.running += 1;
-    s.counts.total += 1;
-    s.counts.byCategory[e.categoryId] = (s.counts.byCategory[e.categoryId] || 0) + 1;
-    if (e.exceptional) s.counts.exceptional += 1;
-    if (e.categoryId === CAT.JOINT) s.counts.joint += 1;
-    else if (e.categoryId === CAT.ROLLED) s.counts.rolled += 1;
-    else if (e.categoryId === CAT.CBD) s.counts.cbd += 1;
-    else s.counts.custom += 1;
+    s.counts.entries += 1;
+    if (!cont.has(e.id)) {
+      s.counts.total += 1;
+      s.counts.byCategory[e.categoryId] = (s.counts.byCategory[e.categoryId] || 0) + 1;
+      if (e.exceptional) s.counts.exceptional += 1;
+      if (e.categoryId === CAT.JOINT) s.counts.joint += 1;
+      else if (e.categoryId === CAT.ROLLED) s.counts.rolled += 1;
+      else if (e.categoryId === CAT.CBD) s.counts.cbd += 1;
+      else s.counts.custom += 1;
+      if (e.status !== 'running') s.exposure[exposureOf(e)] += 1;
+    }
+    if (ctx.equiv && e.status !== 'running') {
+      const q = cigEquivalent(e, ctx.equiv);
+      s.cigEq.total += q.value;
+      s.cigEq.byCategory[e.categoryId] = (s.cigEq.byCategory[e.categoryId] || 0) + q.value;
+      if (!q.converted) { s.cigEq.unconverted += 1; s.cigEq.reasons[q.reason] = (s.cigEq.reasons[q.reason] || 0) + 1; }
+    }
 
     for (const c of components(e)) {
       if (c.substance === 'tobacco') {
@@ -187,12 +205,13 @@ export const measures = {
   liquidMl: (list) => sumComp(list, (c) => c.substance === 'liquid'),
   cigarettes: (list) => sumComp(list, (c) => c.substance === 'units' && c.productKind !== 'cigars'),
   puffs: (list) => sumComp(list, (c) => c.substance === 'puffs'),
-  count: (list) => list.filter(isConsumption).length,
+  count: (list) => countOccasions(list),
+  cigEq: (equiv) => (list) => list.reduce((t, e) => t + (isConsumption(e) ? cigEquivalent(e, equiv).value : 0), 0),
   joints: (list) => list.filter((e) => e.categoryId === CAT.JOINT).length,
   rolled: (list) => list.filter((e) => e.categoryId === CAT.ROLLED).length,
   resisted: (list) => list.filter((e) => isCraving(e) && e.outcome !== 'consumed').length,
   cravings: (list) => list.filter(isCraving).length,
-  ofCategory: (id) => (list) => list.filter((e) => isConsumption(e) && e.categoryId === id).length,
+  ofCategory: (id) => (list) => countOccasions(list.filter((e) => isConsumption(e) && e.categoryId === id)),
 };
 export const costMeasure = (costFn) => (list) => sum(list.filter(isConsumption).map((e) => costFn(e).total));
 

@@ -12,6 +12,7 @@ import { buildDemoData } from '../domain/demo.js';
 import { STORES } from '../domain/backup.js';
 import { calibrate, autoUpdates } from '../domain/autoqty.js';
 import { migrateState } from '../domain/migrations.js';
+import { equivOf } from '../domain/equivalence.js';
 
 export const state = {
   mode: 'main',
@@ -220,7 +221,8 @@ export function derived() {
   const puffActual = puffActualFactors(state.products, state.purchases, state.entries);
   const cost = makeCostFn({ index, settings: state.settings, puffActual });
   const trackingStart = trackingStartOf(state);
-  cache = { version, today, index, cost, trackingStart, ctx: { cost, trackingStart, today } };
+  const equiv = equivOf(state.settings);
+  cache = { version, today, index, cost, trackingStart, equiv, ctx: { cost, trackingStart, today, equiv } };
   return cache;
 }
 

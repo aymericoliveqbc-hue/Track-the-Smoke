@@ -13,14 +13,20 @@ import { beforeMonthly, beforeSavings } from '../domain/before.js';
 import { uid } from '../domain/models.js';
 import { estimateProject, hasAiKey, getAiKey, setAiKey } from '../core/ai.js';
 import { beforePerDay } from './before.js';
+import { MIN_TREND_DAYS } from '../domain/before.js';
 import { consentSettingsCard } from './analysis.js';
 
 const projects = () => state.goals.filter((g) => g.kind === 'project').sort((a, b) => Number(b.active) - Number(a.active) || (a.createdAt < b.createdAt ? 1 : -1));
 
-function costPerDay(days) {
+function costPerDay(days, minDays = 1) {
   const { ctx, today } = derived();
   const s = summarize(state.entries, { start: addDays(today, -(days - 1)), end: today }, ctx);
-  return s.coverage ? s.cost.total / s.coverage.days : null;
+  return s.coverage && s.coverage.days >= minDays ? s.cost.total / s.coverage.days : null;
+}
+/** Jours de suivi disponibles (pour savoir si un rythme est assez fiable). */
+function trackedDays() {
+  const { ctx, today } = derived();
+  return ctx.trackingStart ? Math.min(14, Math.round((Date.parse(today) - Date.parse(ctx.trackingStart)) / 864e5) + 1) : 0;
 }
 const refNow = () => beforePerDay() || state.settings.baseline?.costPerDay || costPerDay(30);
 /**
@@ -39,7 +45,7 @@ function sharedSavingsFn() {
 }
 const planOf = (p) => {
   const shares = allocations(projects());
-  return projectPlan(p, { entries: state.entries, ctx: derived().ctx, currentPerDay: costPerDay(14), fallbackRef: refNow(), sharedSavings: sharedSavingsFn(), share: shares.get(p.id) ?? 100 });
+  return projectPlan(p, { entries: state.entries, ctx: derived().ctx, currentPerDay: costPerDay(14, MIN_TREND_DAYS), fallbackRef: refNow(), sharedSavings: sharedSavingsFn(), share: shares.get(p.id) ?? 100 });
 };
 
 /** Fige la dépense de référence dès qu'elle est connue (prix renseignés). */
@@ -73,6 +79,7 @@ function projectCard(p, compact = false) {
   const t = templateOf(p.template);
   const line = plan.done ? 'Objectif atteint, bravo !'
     : plan.etaAtPace ? `Au rythme actuel : ${monthYear(plan.etaAtPace)}`
+      : trackedDays() < MIN_TREND_DAYS ? `Date estimée après ${MIN_TREND_DAYS} jours de suivi`
       : plan.scenarios[1] ? `En réduisant de moitié : ${monthYear(plan.scenarios[1].date)}`
         : 'Ajoute ton budget pour voir la date';
   return h('button', { class: 'project', onclick: () => openProjectDetail(p) },

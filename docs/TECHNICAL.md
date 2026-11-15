@@ -36,6 +36,8 @@ js/domain/                  Logique métier pure, testée
   autoqty.js                Quantités automatiques, calibration paquets + stocks, moyennes
   finance.js                Économies réalisées / évitées / potentielles, coût par produit
   analysis.js               Agrégats envoyés à l'analyse IA (sans texte libre) + garde-fou
+  occasions.js              Moments de consommation (bouffées rapprochées = 1 moment)
+  equivalence.js            Équivalent cigarette (hypothèses réglables) et exposition fumée/vapeur
   projects.js               Projets d'épargne, répartition plafonnée à 100 %
   before.js                 Dépenses « avant l'app »
   costs.js                  Calculs financiers

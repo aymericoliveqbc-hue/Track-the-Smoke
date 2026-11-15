@@ -9,6 +9,7 @@ import { nowLocal, dayKey, formatDayShort, diffDays } from '../core/dates.js';
 import { fmtGrams, fmtNum, fmtMoney, isNum } from '../core/format.js';
 import { newPack, packRemaining, REMAINING_CHOICES, priorsOf, precisionLabel } from '../domain/autoqty.js';
 import { uid } from '../domain/models.js';
+import { puffLifetime } from '../domain/finance.js';
 
 const KIND_LABEL = { tobacco: 'Tabac', cbd: 'CBD', liquid: 'E-liquide' };
 const UNIT = (kind) => (kind === 'liquid' ? 'ml' : 'g');
@@ -37,8 +38,33 @@ function gauge(pack) {
 }
 
 /** Carte d'accueil. */
+/** Puffs en cours (non terminées, avec une date d'ouverture ou d'achat). */
+function activePuffs() {
+  const today = dayKey();
+  return state.products.filter((p) => p.kind === 'puff' && !p.archived && !p.finishedAt)
+    .map((p) => ({ p, life: puffLifetime(p, state.purchases, state.entries, today) }))
+    .filter((x) => x.life && isNum(x.life.announced) && x.life.recorded != null);
+}
+
+function puffRow({ p, life }) {
+  const frac = life.announced ? Math.min(1, life.remaining / life.announced) : 0;
+  const days = life.daysLeft != null ? Math.round(life.daysLeft) : null;
+  return h('div', { class: 'pack' },
+    h('div', { class: 'pack-head' },
+      art('puff', 40),
+      h('div', { class: 'grow' }, h('b', null, p.name || 'Puff'), h('span', { class: 'muted small' }, `${fmtNum(life.recorded, 0)} / ${fmtNum(life.announced, 0)} bouffées annoncées`)),
+      h('div', { class: 'pack-left' }, h('b', null, `≈ ${fmtNum(life.remaining, 0)}`), h('span', { class: 'muted small' }, days != null ? `${life.reliable ? '' : '≈ '}${days <= 1 ? 'moins de 2 jours' : `${days} jours`} restants` : 'bouffées restantes'))),
+    h('div', { class: 'pack-bar' }, h('i', { style: { width: `${Math.round(frac * 100)}%` }, class: 'cbd' })),
+    life.remaining === 0 ? h('p', { class: 'hint' }, 'Le nombre annoncé est atteint : si ta puff est vide, indique « terminée » dans sa fiche pour que le coût par bouffée devienne réel.') : null);
+}
+
 export function packsHomeCard() {
   const list = openPacks();
+  const puffs = activePuffs();
+  if (puffs.length) {
+    return card(cardHead('En cours', h('a', { class: 'link', href: '#/profile/packs' }, 'Gérer')),
+      ...list.slice(0, 2).map((p) => packRow(p, true)), ...puffs.slice(0, 2).map(puffRow));
+  }
   if (!list.length) {
     return h('button', { class: 'banner banner-soft pack-cta', onclick: () => openPackForm({ kind: 'tobacco' }) },
       h('span', { class: 'banner-main' }, icon('box', 18), h('div', null, h('b', null, 'Pas de balance ?'),

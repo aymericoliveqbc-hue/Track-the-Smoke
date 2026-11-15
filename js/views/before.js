@@ -7,7 +7,7 @@ import { state, save, saveSettings, derived, productById } from '../core/store.j
 import { dayKey, formatDayShort } from '../core/dates.js';
 import { fmtMoney, fmtGrams, fmtNum, isNum, round2 } from '../core/format.js';
 import { priceAt } from '../domain/costs.js';
-import { emptyBefore, beforeMonthly, beforeSavings, currentMonthly, DAYS_PER_MONTH } from '../domain/before.js';
+import { emptyBefore, beforeMonthly, beforeSavings, currentMonthly, DAYS_PER_MONTH, MIN_TREND_DAYS } from '../domain/before.js';
 import { moleculeLabel } from '../domain/models.js';
 
 const fractionOfDay = () => { const d = new Date(); return (d.getHours() * 60 + d.getMinutes()) / 1440; };
@@ -64,7 +64,19 @@ export function beforeFields(b, onChange) {
         field('Prix au gramme', num('cbdPricePerGram', '€', 0.5, { stepper: false })))),
     h('div', { class: 'form-block' },
       h('div', { class: 'block-head' }, h('span', { class: 'dot dot-violet' }), h('h4', null, 'Feuilles & filtres')),
-      field('Environ par mois', num('accessoriesPerMonth', '€', 1, { stepper: false }))));
+      field('Environ par mois', num('accessoriesPerMonth', '€', 1, { stepper: false }))),
+    h('details', { class: 'form-details', open: !!(b.cigPacksPerMonth || b.puffsPerMonth || b.liquidMlPerMonth) },
+      h('summary', null, 'Cigarettes, puffs, e-liquide'),
+      h('div', { class: 'stack' },
+        h('div', { class: 'grid-2' },
+          field('Paquets de cigarettes / mois', num('cigPacksPerMonth', 'paquets', 1, { stepper: false })),
+          field('Prix du paquet', num('cigPackPrice', '€', 0.5, { stepper: false }))),
+        h('div', { class: 'grid-2' },
+          field('Puffs achetées / mois', num('puffsPerMonth', 'puffs', 1, { stepper: false })),
+          field('Prix d’une puff', num('puffPrice', '€', 0.5, { stepper: false }))),
+        h('div', { class: 'grid-2' },
+          field('E-liquide / mois', num('liquidMlPerMonth', 'ml', 10, { stepper: false })),
+          field('Prix au ml', num('liquidPricePerMl', '€', 0.05, { stepper: false }))))));
 }
 
 export function openBeforeForm() {
@@ -115,8 +127,9 @@ export function beforeHomeCard() {
   const cur = currentMonthly(state.entries, ctx, 14);
   if (!s) return null;
   const positive = s.saved >= 0;
-  // Pourcentage seulement après 3 jours : avant, c'est une tendance trop fragile.
-  const pct = cur && cur.days >= 3 && m.total ? Math.round((1 - cur.total / m.total) * 100) : null;
+  // Rythme actuel, pourcentage et projections : seulement après une semaine de suivi.
+  const ready = cur && cur.days >= MIN_TREND_DAYS;
+  const pct = ready && m.total ? Math.round((1 - cur.total / m.total) * 100) : null;
   return h('button', { class: 'savings', onclick: () => { location.hash = '#/progress/money'; } },
     h('div', { class: 'savings-top' },
       h('span', { class: 'savings-label' }, positive ? 'Économisé depuis le début' : 'Par rapport à avant'),
@@ -125,7 +138,7 @@ export function beforeHomeCard() {
     h('div', { class: 'savings-compare' },
       h('div', null, h('span', null, 'Avant'), h('b', null, `${fmtMoney(m.total, { digits: 0 })}/mois`)),
       icon('chevron', 14),
-      h('div', null, h('span', null, cur?.days >= 3 ? 'Maintenant' : 'Maintenant (tendance)'), h('b', null, cur ? `${fmtMoney(cur.total, { digits: 0 })}/mois` : '—')),
+      h('div', null, h('span', null, 'Maintenant'), ready ? h('b', null, `${fmtMoney(cur.total, { digits: 0 })}/mois`) : h('b', { class: 'muted' }, `dans ${MIN_TREND_DAYS - (cur?.days || 0)} j`)),
       pct != null && pct > 0 ? h('span', { class: 'savings-pct' }, `−${pct} %`) : null),
     s.incomplete ? h('span', { class: 'savings-warn' }, 'Certaines consommations n’ont pas de prix : vérifie tes produits.') : null);
 }
@@ -142,15 +155,16 @@ export function beforeMoneyCard() {
   const { ctx } = derived();
   const s = savingsNow(b);
   const cur = currentMonthly(state.entries, ctx, 14);
-  const yearly = cur && cur.days >= 3 ? (m.total - cur.total) * 12 : null;
+  const ready = cur && cur.days >= MIN_TREND_DAYS;
+  const yearly = ready ? (m.total - cur.total) * 12 : null;
   return card(
     h('div', { class: 'card-head' }, h('h3', { class: 'card-title' }, 'Avant l’app / maintenant'), h('button', { class: 'link', onclick: openBeforeForm }, 'Modifier')),
     h('div', { class: 'big-row' },
       h('div', { class: 'big' }, h('b', null, fmtMoney(m.total, { digits: 0 })), h('span', null, 'par mois avant')),
-      h('div', { class: 'big' }, h('b', null, cur ? fmtMoney(cur.total, { digits: 0 }) : '—'), h('span', null, 'par mois maintenant'))),
+      h('div', { class: 'big' }, h('b', null, ready ? fmtMoney(cur.total, { digits: 0 }) : '—'), h('span', null, ready ? 'par mois maintenant' : `rythme actuel après ${MIN_TREND_DAYS} jours de suivi`))),
     s ? h('div', { class: 'big-row' },
       h('div', { class: 'big' }, h('b', { class: s.saved >= 0 ? 'up-good' : '' }, fmtMoney(s.saved, { digits: 0 })), h('span', null, `économisés en ${fmtNum(s.fullDays, 0)} j`)),
-      h('div', { class: 'big' }, h('b', null, yearly != null && yearly > 0 ? fmtMoney(yearly, { digits: 0 }) : '—'), h('span', null, cur && cur.days >= 3 ? 'par an à ce rythme' : 'par an (après 3 jours)'))) : null,
+      h('div', { class: 'big' }, h('b', null, yearly != null && yearly > 0 ? fmtMoney(yearly, { digits: 0 }) : '—'), h('span', null, ready ? 'par an à ce rythme' : `par an (après ${MIN_TREND_DAYS} jours)`))) : null,
     s && (s.expectedTobaccoGrams || s.expectedCbdGrams) ? h('p', { class: 'hint' }, [
       s.expectedTobaccoGrams ? `Tabac : ${fmtGrams(s.tobaccoGrams, 0)} au lieu d’environ ${fmtGrams(s.expectedTobaccoGrams, 0)}` : null,
       s.expectedCbdGrams ? `${moleculeLabel({ molecule: state.settings.defaultMolecule || 'cbd' })} : ${fmtGrams(s.cbdGrams, 1)} au lieu d’environ ${fmtGrams(s.expectedCbdGrams, 1)}` : null,
