@@ -312,15 +312,41 @@ export function scatter(points, opts = {}) {
   return el;
 }
 
-/** Barre de répartition horizontale (parts d'un tout), avec étiquettes. */
-export function splitBar(parts, fmt) {
+/**
+ * Répartition (parts d'un tout) : anneau + légende lisible (nom, valeur, part).
+ * Remplace les colonnes de chiffres : chaque élément se lit comme une phrase courte.
+ * opts.bar = true pour une barre fine (deux ou trois parts simples).
+ */
+export function splitBar(parts, fmt, opts = {}) {
   const total = parts.reduce((a, p) => a + (p.value || 0), 0);
-  const bar = h('div', { class: 'split-bar' }, parts.filter((p) => p.value > 0).map((p) =>
-    h('span', { style: { flexGrow: p.value, background: p.color }, title: `${p.label} : ${fmt(p.value)}` })));
-  const rows = h('div', { class: 'split-legend' }, parts.map((p) => h('div', { class: 'split-row' },
-    h('i', { style: { background: p.color } }), h('span', { class: 'grow' }, p.label),
-    h('b', null, fmt(p.value)), h('span', { class: 'muted pct' }, total ? `${Math.round(((p.value || 0) / total) * 100)} %` : '—'))));
-  return h('div', { class: 'split' }, bar, rows);
+  const pct = (v) => (total ? Math.round(((v || 0) / total) * 100) : 0);
+  const legend = h('div', { class: 'split-legend' }, parts.map((p) => h('div', { class: 'split-item' },
+    h('i', { style: { background: p.color } }),
+    h('span', { class: 'split-text' }, h('b', null, p.label), h('span', null, `${fmt(p.value)}${total ? ` · ${pct(p.value)} %` : ''}`)))));
+  if (opts.bar || parts.length < 2) {
+    const bar = h('div', { class: 'split-bar' }, parts.filter((p) => p.value > 0).map((p) =>
+      h('span', { style: { flexGrow: p.value, background: p.color }, title: `${p.label} : ${fmt(p.value)}` })));
+    return h('div', { class: 'split split-simple' }, bar, legend);
+  }
+  // Anneau : un arc par part, petits espaces entre les arcs.
+  const size = 116, sw = 14, r = (size - sw) / 2, c = 2 * Math.PI * r;
+  const svg = h('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: 'donut-svg', role: 'img', 'aria-label': parts.map((p) => `${p.label} ${pct(p.value)} %`).join(', ') },
+    h('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--surface)', 'stroke-width': sw }));
+  let offset = 0;
+  const gap = parts.filter((p) => p.value > 0).length > 1 ? 3 : 0;
+  parts.forEach((p, i) => {
+    if (!(p.value > 0)) return;
+    const len = (p.value / total) * c;
+    const arc = h('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: p.color, 'stroke-width': sw,
+      'stroke-dasharray': `0 ${c}`, 'stroke-dashoffset': -offset, transform: `rotate(-90 ${size / 2} ${size / 2})`, class: 'donut-arc' });
+    const target = `${Math.max(0, len - gap)} ${c}`;
+    setTimeout(() => arc.setAttribute('stroke-dasharray', target), 60 + i * 90);
+    svg.append(arc);
+    offset += len;
+  });
+  const top = parts.reduce((b, p) => ((p.value || 0) > (b?.value || 0) ? p : b), null);
+  const center = h('div', { class: 'donut-center' }, h('b', null, opts.center ?? `${pct(top?.value)} %`), h('span', null, opts.centerLabel ?? (top?.label || '')));
+  return h('div', { class: 'split split-donut' }, h('div', { class: 'donut' }, svg, center), legend);
 }
 
 /** Mini-courbe pour les tuiles. */

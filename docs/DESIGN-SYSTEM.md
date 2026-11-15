@@ -126,6 +126,11 @@ Les deux polices sont auto-hébergées (`assets/fonts`, licence OFL) et précach
 | Champs | Carte bordée, focus avec halo `--primary-soft`. |
 | Feuilles | Fond `--bg`, rayon 28, ouverture en ressort ; leur contenu apparaît en cascade. |
 | Toasts | En haut d'écran, avec une coche qui se dessine (ou « ! » pour un avertissement). |
+| Carte vedette | Surtitre, grand chiffre en Fraunces, évolution en pastille, mini-courbe, une phrase. Teintée par thème : sauge (consommation), terre cuite (équivalent cigarette), miel (argent), crépuscule (envies, sommeil). Remplace les grilles de chiffres. |
+| Capsules | Quantités secondaires en ligne défilable, chacune avec son illustration. |
+| Répartition | Anneau animé + légende en deux lignes (nom, puis valeur et part) ; barre fine pour 2–3 parts simples. Plus de colonnes de chiffres. |
+| Tuiles de chiffres | Fond `--tile`, rayon 16, sans filets : aucune « cellule » de tableur. |
+| Journal | Fil chronologique : un trait relie les illustrations ; fiabilité en texte discret, prix atténué. |
 | Badges de fiabilité | pesé, estimé, ≈ auto, provisoire : petites capsules teintées. |
 
 ## 7. Écrans

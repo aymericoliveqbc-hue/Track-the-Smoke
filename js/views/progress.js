@@ -4,7 +4,8 @@ import { h } from '../ui/dom.js';
 import { analysisCard } from './analysis.js';
 import { icon } from '../ui/icons.js';
 import { card, segmented, emptyState, note, select, chips, delta } from '../ui/components.js';
-import { barChart, stackedBars, lineChart, splitBar, ring, COLORS } from '../ui/charts.js';
+import { barChart, stackedBars, lineChart, splitBar, ring, sparkline, COLORS } from '../ui/charts.js';
+import { art } from '../ui/art.js';
 import { openNightForm, openCravingForm } from '../ui/forms.js';
 import { state, derived, catById, productById } from '../core/store.js';
 import { addDays, formatDayShort, formatDuration, DAY_PARTS, startOfWeek, diffDays } from '../core/dates.js';
@@ -74,6 +75,30 @@ export function renderProgress(tabArg) {
   return root;
 }
 
+/* ------------------------------ Composants visuels ------------------------------ */
+
+/** Évolution en pastille (−21 %), verte quand elle va dans le bon sens. */
+function trendPill(pct, lowerIsBetter = true) {
+  if (pct == null || !Number.isFinite(pct)) return null;
+  const v = Math.round(pct * 100);
+  if (Math.abs(v) < 5) return h('span', { class: 'trend-pill' }, 'Stable');
+  const good = lowerIsBetter ? v < 0 : v > 0;
+  return h('span', { class: `trend-pill ${good ? 'good' : 'up'}` }, icon(v < 0 ? 'arrowDown' : 'arrowUp', 12), `${Math.abs(v)} %`);
+}
+const ratio = (cur, before) => (isNum(cur) && isNum(before) && before > 0 ? (cur - before) / before : null);
+
+/** Carte vedette : un grand chiffre, une phrase, une mini-courbe. */
+function headline({ tint = 'tint-sage', label, right, value, unit, trend, spark, sub }, ...extra) {
+  return h('section', { class: `card headline ${tint}` },
+    h('div', { class: 'headline-top' }, h('span', { class: 'headline-label' }, label), right || trend || null),
+    h('div', { class: 'headline-main' }, h('div', null, h('span', { class: 'headline-num' }, value), unit ? h('span', { class: 'headline-unit' }, unit) : null), spark || null),
+    right && trend ? h('div', null, trend) : null,
+    sub ? h('p', { class: 'headline-sub' }, sub) : null,
+    ...extra);
+}
+const capsule = (artName, value, label) => h('div', { class: 'capsule' }, art(artName, 34), h('span', null, h('b', null, value), h('small', null, label)));
+const sparkOf = (series, color) => sparkline(series.map((p) => p.value), color);
+
 const timedSessions = () => { const st = sessionStats(state.entries, range(), derived().ctx); return !!(st && st.timed); };
 
 /* ------------------------------ Résumé ------------------------------ */
@@ -91,18 +116,19 @@ function summary() {
   const change = (cur, before) => (isNum(cur) && isNum(before) && before > 0 ? (cur - before) / before : null);
   const share = (x) => (x.cravings.total ? x.cravings.resisted / x.cravings.total : null);
   const useEq = s.cigEq.total > 0;
-  const kpi = (label, value, pct, lowerIsBetter, href) => h('a', { class: 'kpi', href },
-    h('span', { class: 'kpi-label' }, label), h('b', { class: 'kpi-value' }, value),
-    pct === undefined ? null : delta(pct, { lowerIsBetter }));
+  const kpi = (label, value, pct, lowerIsBetter, href, tint, artName, spark) => h('a', { class: `kpi ${tint}`, href },
+    art(artName, 30), h('span', { class: 'kpi-label' }, label), h('b', { class: 'kpi-value' }, value),
+    trendPill(pct, lowerIsBetter), spark || null);
+  const sp = (fn, color) => sparkOf(compact(dailySeries(state.entries, r, ctx, fn)), color);
   const ins = generateInsights(state, ctx).slice(0, 3);
   const series = compact(dailySeries(state.entries, r, ctx, useEq ? measures.cigEq(ctx.equiv) : measures.count));
   return [
     h('div', { class: 'kpis' },
-      kpi('Moments / jour', fmtNum(s.counts.total / d, 1), change(per(s.counts.total, d), per(prev.counts.total, pd)), true, '#/progress/conso'),
-      useEq ? kpi('Éq. cigarette / jour', `≈ ${fmtNum(s.cigEq.total / d, 1)}`, change(per(s.cigEq.total, d), per(prev.cigEq.total, pd)), true, '#/progress/conso')
-        : kpi('Tabac / jour', fmtGrams(s.tobacco.total / d), change(per(s.tobacco.total, d), per(prev.tobacco.total, pd)), true, '#/progress/conso'),
-      kpi('Dépense / jour', fmtMoney(s.cost.total / d), change(per(s.cost.total, d), per(prev.cost.total, pd)), true, '#/progress/money'),
-      kpi('Envies résistées', s.cravings.total ? `${Math.round(share(s) * 100)} %` : '—', s.cravings.total && prev.cravings.total ? (share(s) - share(prev)) / (share(prev) || 1) : null, false, '#/progress/wellbeing')),
+      kpi('Moments / jour', fmtNum(s.counts.total / d, 1), change(per(s.counts.total, d), per(prev.counts.total, pd)), true, '#/progress/conso', 'tint-sage', 'stats', sp(measures.count, COLORS.green)),
+      useEq ? kpi('Éq. cigarette / jour', `≈ ${fmtNum(s.cigEq.total / d, 1)}`, change(per(s.cigEq.total, d), per(prev.cigEq.total, pd)), true, '#/progress/conso', 'tint-clay', 'cigarette', sp(measures.cigEq(ctx.equiv), COLORS.orange))
+        : kpi('Tabac / jour', fmtGrams(s.tobacco.total / d), change(per(s.tobacco.total, d), per(prev.tobacco.total, pd)), true, '#/progress/conso', 'tint-clay', 'pack', sp(measures.tobaccoGrams, COLORS.orange)),
+      kpi('Dépense / jour', fmtMoney(s.cost.total / d), change(per(s.cost.total, d), per(prev.cost.total, pd)), true, '#/progress/money', 'tint-honey', 'money', sp(costMeasure(ctx.cost), 'var(--honey)')),
+      kpi('Envies résistées', s.cravings.total ? `${Math.round(share(s) * 100)} %` : '—', s.cravings.total && prev.cravings.total ? (share(s) - share(prev)) / (share(prev) || 1) : null, false, '#/progress/wellbeing', 'tint-dusk', 'craving', sp(measures.resisted, COLORS.blue))),
     card(head(useEq ? 'Équivalent cigarette par jour' : 'Consommations par jour'),
       barChart(series, { color: useEq ? COLORS.orange : COLORS.primary, format: (v) => fmtNum(v, 1), height: 140, aria: 'Évolution quotidienne' }),
       prev.coverage ? h('p', { class: 'hint' }, `Comparé aux ${pd} jours précédents.`) : null),
@@ -154,18 +180,17 @@ function conso() {
   const methods = Object.entries(s.counts.byCategory).sort((a, b) => b[1] - a[1]);
   const mu = mostUsedMethod(state.entries, r, ctx);
   const declared = state.settings.habits?.primary;
-  const qty = [
-    s.tobacco.total ? big(fmtGrams(s.tobacco.total / d), 'tabac / jour', reliability(s.tobacco)) : null,
-    s.cbd.total ? big(fmtGrams(s.cbd.total / d), 'CBD / jour', reliability(s.cbd)) : null,
-    s.thc.total ? big(fmtGrams(s.thc.total / d), 'THC / jour', reliability(s.thc)) : null,
-    s.unknownCannabis.total ? big(fmtGrams(s.unknownCannabis.total / d), 'cannabinoïde non précisé / j') : null,
-    s.units.cigarettes ? big(fmtNum(s.units.cigarettes / d, 1), 'cigarettes / jour') : null,
-    s.units.cigars ? big(fmtNum(s.units.cigars / d, 2), 'cigares / jour') : null,
-    s.liquid.total ? big(`${fmtNum(s.liquid.total / d, 2)} ml`, 'e-liquide / jour', reliability(s.liquid)) : null,
-    s.puffs ? big(fmtNum(s.puffs / d, 0), 'bouffées / jour') : null,
-    s.nicotineN ? big(`${fmtNum(s.nicotineMg / d, 1)} mg`, 'nicotine contenue / jour', 'contenue, pas absorbée') : null,
+  const capsuleRow = [
+    s.tobacco.total ? capsule('pack', fmtGrams(s.tobacco.total / d), 'tabac / jour') : null,
+    s.cbd.total ? capsule('cbd', fmtGrams(s.cbd.total / d), 'CBD / jour') : null,
+    s.thc.total ? capsule('joint', fmtGrams(s.thc.total / d), 'THC / jour') : null,
+    s.unknownCannabis.total ? capsule('custom', fmtGrams(s.unknownCannabis.total / d), 'non précisé / jour') : null,
+    s.units.cigarettes ? capsule('cigarette', fmtNum(s.units.cigarettes / d, 1), 'cigarettes / jour') : null,
+    s.units.cigars ? capsule('cigar', fmtNum(s.units.cigars / d, 2), 'cigares / jour') : null,
+    s.liquid.total ? capsule('vape', `${fmtNum(s.liquid.total / d, 2)} ml`, 'e-liquide / jour') : null,
+    s.puffs ? capsule('puff', fmtNum(s.puffs / d, 0), 'bouffées / jour') : null,
+    s.nicotineN ? capsule('stats', `${fmtNum(s.nicotineMg / d, 1)} mg`, 'nicotine contenue / j') : null,
   ].filter(Boolean);
-  const rows = []; for (let i = 0; i < qty.length; i += 3) rows.push(h('div', { class: 'big-row' }, qty.slice(i, i + 3)));
   const series = dailySeries(state.entries, r, ctx, (list) => list);
   const gramKeys = [['Tabac', measures.tobaccoGrams, COLORS.blue], ['CBD', measures.cbdGrams, COLORS.green], ['THC', measures.thcGrams, COLORS.orange]]
     .filter(([, fn]) => series.some((p) => p.value && fn(p.value) > 0));
@@ -176,12 +201,15 @@ function conso() {
   const parts = byDayPart(cons);
   const ws = weekSplit(state.entries, r, ctx, measures.count);
   const mols = byMolecule(state.entries, r, ctx, moleculeLabel);
+  const countSeries = compact(dailySeries(state.entries, r, ctx, measures.count));
+  const rel = [s.tobacco.total ? `tabac ${reliability(s.tobacco)}` : null, s.cbd.total ? `CBD ${reliability(s.cbd)}` : null].filter(Boolean).join(' · ');
   return h('div', { class: 'stack' },
-    card(h('div', { class: 'big-row' },
-      big(fmtNum(s.counts.total / d, 1), 'consommations / jour', trend ? h('span', { class: trend.good ? 'up-good' : '' }, trend.text) : null),
-      big(fmtNum(s.counts.total, 0), `en ${d} jour${d > 1 ? 's' : ''}`),
-      s.counts.exceptional ? big(fmtNum(s.counts.exceptional, 0), 'exceptionnelles') : null),
-    ...rows),
+    headline({ tint: 'tint-sage', label: 'Moments par jour', value: fmtNum(s.counts.total / d, 1),
+      trend: trendPill(prev.coverage && prev.counts.total ? ratio(s.counts.total / d, prev.counts.total / prev.coverage.days) : null),
+      spark: sparkOf(countSeries, COLORS.green),
+      sub: [`${fmtNum(s.counts.total, 0)} moments en ${d} jour${d > 1 ? 's' : ''}`, s.counts.exceptional ? `${s.counts.exceptional} exceptionnel${s.counts.exceptional > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ') + '.' }),
+    capsuleRow.length ? h('div', { class: 'capsules' }, capsuleRow) : null,
+    rel ? h('p', { class: 'hint' }, `Fiabilité : ${rel}.`) : null,
     equivCard(s, prev, d, r, ctx),
     methods.length ? card(head('Par méthode'),
       splitBar(top4(methods.map(([id, n]) => ({ label: catName(id), value: n }))).map((x, i) => ({ ...x, color: PALETTE[i] || COLORS.muted })), (v) => fmtNum(v, 0)),
@@ -202,33 +230,32 @@ function equivCard(s, prev, d, r, ctx) {
   const q = s.cigEq;
   if (!q.total && !q.unconverted) return null;
   const perDay = q.total / d;
-  let trend = null;
-  if (prev.coverage && prev.cigEq.total) {
-    const before = prev.cigEq.total / prev.coverage.days;
-    const pct = Math.round(((perDay - before) / before) * 100);
-    trend = pct <= -5 ? { good: true, text: `${Math.abs(pct)} % de moins qu’avant` } : pct >= 5 ? { good: false, text: `${pct} % de plus qu’avant` } : { good: true, text: 'Stable' };
-  }
   const exp = s.exposure;
   const kinds = [['Fumée (combustion)', exp.smoke, COLORS.orange], ['Vapeur', exp.vapor, COLORS.blue], ['Autre', exp.other, COLORS.green]].filter(([, v]) => v > 0);
   const reasons = Object.entries(q.reasons).map(([k, n]) => `${n} ${k}`).join(' · ');
   const series = compact(dailySeries(state.entries, r, ctx, measures.cigEq(ctx.equiv)));
-  return card(head('Équivalent cigarette', h('a', { class: 'link', href: '#/profile/averages' }, 'Régler')),
-    h('div', { class: 'big-row' },
-      big(`≈ ${fmtNum(perDay, 1)}`, 'éq. cigarette / jour', trend ? h('span', { class: trend.good ? 'up-good' : '' }, trend.text) : null),
-      big(`≈ ${fmtNum(q.total, 0)}`, `en ${d} jour${d > 1 ? 's' : ''}`)),
-    series.some((p) => p.value) ? barChart(series, { color: COLORS.orange, format: (v) => fmtNum(v, 1), height: 120, aria: 'Équivalent cigarette par jour' }) : null,
-    kinds.length > 1 ? splitBar(kinds.map(([label, value, color]) => ({ label, value, color })), (v) => `${fmtNum(v, 0)} moment${v > 1 ? 's' : ''}`) : null,
-    h('p', { class: 'hint' }, 'Repère pour comparer des méthodes différentes (tabac et nicotine) : une cigarette = 1, une roulée ou un joint selon les grammes de tabac, une puff selon les bouffées. Le CBD ne contient pas de nicotine. Ordres de grandeur réglables, pas une mesure médicale.'),
-    q.unconverted ? h('p', { class: 'hint warn' }, `Non converti : ${reasons}. Renseigne l’équivalence dans Réglages › Mes moyennes pour l’inclure.`) : null);
+  return headline({
+    tint: 'tint-clay', label: 'Équivalent cigarette', value: `≈ ${fmtNum(perDay, 1)}`, unit: 'par jour',
+    right: h('a', { class: 'link', href: '#/profile/averages' }, 'Régler'),
+    trend: trendPill(prev.coverage && prev.cigEq.total ? ratio(perDay, prev.cigEq.total / prev.coverage.days) : null),
+    sub: `≈ ${fmtNum(q.total, 0)} sur ${d} jour${d > 1 ? 's' : ''}. Une cigarette = 1 ; roulées et joints selon leurs grammes de tabac ; puffs selon les bouffées ; le CBD ne contient pas de nicotine.`,
+  },
+  series.some((p) => p.value) ? barChart(series, { color: COLORS.orange, format: (v) => fmtNum(v, 1), height: 110, aria: 'Équivalent cigarette par jour' }) : null,
+  kinds.length > 1 ? splitBar(kinds.map(([label, value, color]) => ({ label, value, color })), (v) => `${fmtNum(v, 0)} moment${v > 1 ? 's' : ''}`, { bar: true }) : null,
+  q.unconverted ? h('p', { class: 'hint warn' }, `Non converti : ${reasons}. Renseigne l’équivalence dans Réglages › Mes moyennes pour l’inclure.`) : null);
 }
 
-/** Prévision de fin de mois (seulement après une semaine de suivi). */
-function forecastRow(entries, ctx) {
-  const m = monthForecast(entries, ctx);
-  if (!m.ready) return h('p', { class: 'hint' }, `Prévision de fin de mois disponible après ${FORECAST_MIN_DAYS} jours de suivi (${m.daysTracked}/${FORECAST_MIN_DAYS}).`);
-  return h('div', { class: 'big-row' },
-    big(`≈ ${fmtMoney(m.forecast, { digits: 0 })}`, 'prévu à la fin du mois', h('span', null, `au rythme des 14 derniers jours (${fmtMoney(m.perDay)} / jour)`)),
-    big(fmtMoney(m.perDay * 30.44, { digits: 0 }), 'sur 30 jours à ce rythme'));
+/** Argent : le mois en cours en vedette, avec la prévision de fin de mois. */
+function moneyHeadline(f, ctx) {
+  const m = monthForecast(state.entries, ctx);
+  const series = compact(dailySeries(state.entries, { start: addDays(ctx.today, -29), end: ctx.today }, ctx, costMeasure(ctx.cost)));
+  return headline({
+    tint: 'tint-honey', label: 'Ce mois-ci', value: fmtMoney(f.month, { digits: 0 }),
+    spark: sparkOf(series, 'var(--honey)'),
+    sub: m.ready
+      ? h('span', null, 'Prévu à la fin du mois : ', h('b', null, `≈ ${fmtMoney(m.forecast, { digits: 0 })}`), ` (au rythme de ${fmtMoney(m.perDay)} par jour).`)
+      : `Prévision de fin de mois après ${FORECAST_MIN_DAYS} jours de suivi (${m.daysTracked}/${FORECAST_MIN_DAYS}).`,
+  }, m.ready && m.forecast > 0 ? h('div', { class: 'meter', title: 'Dépensé / prévu' }, h('i', { style: { width: `${Math.min(100, Math.round((m.spent / m.forecast) * 100))}%` } })) : null);
 }
 
 function reliability(agg) {
@@ -259,10 +286,13 @@ function money() {
   const scen = !profile ? null : ui.sim === 'stop' ? stopMethodsScenario(profile, ui.stop, catName) : ui.sim === 'all' ? stopMethodsScenario(profile, Object.keys(profile.byCategory || {}), catName) : reductionScenario(profile, Number(ui.sim.slice(1)) / 100);
   const paid = state.purchases.filter((p) => s.coverage && p.date >= s.coverage.start && p.date <= s.coverage.end).reduce((t, p) => t + (isNum(p.packPrice) ? p.packPrice * (p.packCount || 1) : 0), 0);
   return h('div', { class: 'stack' },
-    card(h('div', { class: 'big-row' }, big(fmtMoney(f.today), 'aujourd’hui'), big(fmtMoney(f.week, { digits: 0 }), '7 derniers jours'), big(fmtMoney(f.month, { digits: 0 }), 'ce mois')),
-      h('div', { class: 'big-row' }, big(fmtMoney(f.year, { digits: 0 }), 'cette année'), big(f.avgDaily != null ? fmtMoney(f.avgDaily) : '—', 'par jour en moyenne'), big(f.avgMonthly != null ? fmtMoney(f.avgMonthly, { digits: 0 }) : '—', 'par mois en moyenne')),
-      forecastRow(state.entries, ctx),
-      f.incomplete ? h('p', { class: 'hint' }, `${f.incomplete} consommation(s) sans prix : complète tes produits pour un total exact.`) : null),
+    moneyHeadline(f, ctx),
+    h('div', { class: 'capsules' },
+      capsule('money', fmtMoney(f.today), 'aujourd’hui'),
+      capsule('purchase', fmtMoney(f.week, { digits: 0 }), '7 derniers jours'),
+      capsule('stats', f.avgDaily != null ? fmtMoney(f.avgDaily) : '—', 'par jour en moyenne'),
+      capsule('project', fmtMoney(f.year, { digits: 0 }), 'cette année')),
+    f.incomplete ? h('p', { class: 'hint' }, `${f.incomplete} consommation(s) sans prix : complète tes produits pour un total exact.`) : null,
     beforeMoneyCard(),
     win.length ? card(head('Économies réalisées', h('span', { class: 'badge badge-green' }, 'réel')),
       h('div', { class: 'list' }, win.map((w) => h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, w.label), w.available && w.partial ? h('span', { class: 'row-sub' }, `suivi sur ${w.coveredDays} j seulement`) : null),
