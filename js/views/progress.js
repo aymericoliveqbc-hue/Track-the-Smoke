@@ -47,7 +47,7 @@ export function renderProgress(tabArg) {
   const root = h('div', { class: 'view' });
   root.append(h('header', { class: 'view-head' }, h('h1', null, 'Progrès')));
   const active = PARENT[tab] || tab;
-  const tabs = h('nav', { class: 'tabs-scroll' }, TABS.map((t) => h('a', { href: `#/progress/${t.id}`, class: t.id === active ? 'on' : '' }, t.label)));
+  const tabs = h('nav', { class: 'tabs-scroll' }, TABS.map((t) => h('a', { href: `#/progress/${t.id}`, class: t.id === active ? 'on' : '' }, t.id === 'wellbeing' && !state.settings.features?.sleep ? 'Envies' : t.label)));
   root.append(tabs);
   requestAnimationFrame(() => tabs.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
   if (tab === 'goals') { root.append(renderGoals({ embedded: true })); return root; }
@@ -68,7 +68,7 @@ export function renderProgress(tabArg) {
     summary,
     conso: () => [conso(), timedSessions() ? more('Sessions et rythme', sessions()) : null],
     money: () => [money(), more('Par produit : prix, stock, valeur', products())],
-    wellbeing: () => [h('div', { class: 'section-title' }, h('h2', null, 'Envies')), cravings(), h('div', { class: 'section-title' }, h('h2', null, 'Sommeil')), sleep()],
+    wellbeing: () => [h('div', { class: 'section-title' }, h('h2', null, 'Envies')), cravings(), ...(state.settings.features?.sleep ? [h('div', { class: 'section-title' }, h('h2', null, 'Sommeil')), sleep()] : [])],
     sessions, products, cravings, sleep,
   };
   root.append(...[(views[tab] || summary)()].flat().filter(Boolean));

@@ -45,6 +45,8 @@ await page.waitForTimeout(500);
 ok(/Observation · jour 1\/14/.test(await page.locator('.hero').innerText()), 'onboarding terminé, phase d’observation affichée');
 const detailed = async (pg, cat) => { await pg.click('.tab-add'); await pg.waitForTimeout(350); await pg.click('text=Saisie détaillée'); await pg.waitForTimeout(400); if (cat) { await pg.locator('.sheet.open .cat-pill', { hasText: cat }).click(); await pg.waitForTimeout(200); } };
 const hero = (pg) => pg.locator('.hero').innerText();
+// Compteur du jour d'un bouton du pavé (« 1 aujourd’hui »).
+const padCount = async (pg, name) => Number(((await pg.locator(`.pad-btn:has-text("${name}")`).first().innerText()).match(/(\d+) aujourd/) || [0, 0])[1]);
 // SCÉNARIO 1
 await detailed(page);
 await page.waitForTimeout(400);
@@ -69,7 +71,7 @@ ok((await s.locator('.cost-preview b').innerText()).replace(/\s/g, '') === '≈0
 await s.locator('.sticky-actions button:has-text("Ajouter")').click();
 await page.waitForTimeout(500);
 // SCÉNARIO 3
-await page.click('.action:has-text("Envie")');
+await page.click('.pad-mini.craving');
 await page.waitForTimeout(400);
 s = sheet();
 await s.locator('.scale-btn:text-is("8")').click();
@@ -77,11 +79,11 @@ await s.locator('.chip:has-text("Avant de dormir")').first().click();
 await s.locator('button:has-text("Enregistrer l’envie")').click();
 await page.waitForTimeout(500);
 const tiles = await hero(page);
-ok(/1\s*envie résistée/.test(tiles), 'S3 1 envie résistée comptée');
-ok(/^\s*2\s*$/m.test(tiles) && /1\s*joint/.test(tiles) && /1\s*roulée/.test(tiles), 'S3 aucune consommation ajoutée par l’envie');
+ok(/1\s*envie tenue/.test(tiles), 'S3 1 envie résistée comptée');
+ok(/^\s*2\s*$/m.test(tiles) && await padCount(page, 'Joint') === 1 && await padCount(page, 'Roulée') === 1, 'S3 aucune consommation ajoutée par l’envie');
 ok(/0,47\s*g tabac/.test(tiles) && /0,16\s*g CBD/.test(tiles), 'tabac 0,47 g / CBD 0,16 g séparés');
 // SCÉNARIO 5
-await page.click('.tab-add'); await page.waitForTimeout(350); await page.click('.add-tile:has-text("Nuit")');
+await page.evaluate(async () => { const s = await import('/js/core/store.js'); await s.saveSettings({ features: { sleep: true } }); }); await page.click('.tab-add'); await page.waitForTimeout(350); await page.click('.add-tile:has-text("Nuit")');
 await page.waitForTimeout(400);
 s = sheet();
 await s.locator('.chip:has-text("4 h")').click();
@@ -126,7 +128,7 @@ await p2.waitForTimeout(600);
 await p2.goto(`${URL_BASE}/#/home`);
 await p2.waitForTimeout(500);
 const t3 = await hero(p2);
-ok(/0,55\s*g tabac/.test(t3) && /1\s*envie résistée/.test(t3), 'S8 restauration complète sur appareil vierge');
+ok(/0,55\s*g tabac/.test(t3) && /1\s*envie tenue/.test(t3), 'S8 restauration complète sur appareil vierge');
 // SCÉNARIO 9 — sans balance : paquets entamés, quantités calculées par l'app
 const ctx3 = await browser.newContext({ ...devices['iPhone 14'], deviceScaleFactor: 1 });
 const p3 = await ctx3.newPage();
@@ -155,7 +157,7 @@ await detailed(p3);
 sh = p3.locator('.sheet.open').last();
 ok((await sh.locator('.auto-qty').count()) === 2, 'S9 joint : tabac et CBD calculés automatiquement, sans saisie');
 await sh.locator('.sticky-actions button:has-text("Ajouter")').click(); await p3.waitForTimeout(400);
-for (let i = 0; i < 5; i++) { await p3.click('.action:has-text("Joint")'); await p3.waitForTimeout(350); }
+for (let i = 0; i < 5; i++) { await p3.click('.pad-btn:has-text("Joint")'); await p3.waitForTimeout(350); }
 ok(await p3.locator('.sheet.open').count() === 0, 'S9 joint en un geste (aucun formulaire)');
 const tilesNS = await hero(p3);
 ok(/^\s*6\s*$/m.test(tilesNS) && /1,20\s*g tabac/.test(tilesNS) && /1,20\s*g CBD/.test(tilesNS), 'S9 valeurs génériques au départ (6 × 0,20 g)');
@@ -182,11 +184,11 @@ await detailed(p3); await p3.locator('.sheet.open summary:has-text("Plus de dét
 await p3.locator('.sheet.open .chip:has-text("10-OH")').first().click(); await p3.waitForTimeout(200);
 ok(await p3.locator('.sheet.open .chip.on:has-text("10-OH")').count() > 0, 'S11 molécule 10-OH sélectionnable');
 await p3.locator('.sheet.open .sticky-actions button:has-text("Ajouter")').click(); await p3.waitForTimeout(400);
-await p3.click('.action:has-text("Joint")'); await p3.waitForTimeout(400);
+await p3.click('.pad-btn:has-text("Joint")'); await p3.waitForTimeout(400);
 ok(/10-OH/.test(await p3.locator('.timeline').first().innerText()), 'S11 joint en un geste enregistré en 10-OH');
-await p3.click('.action:has-text("Envie")'); await p3.waitForTimeout(300); await p3.locator('.sheet.open summary').click(); await labelCheck(p3, 'envie');
+await p3.click('.pad-mini.craving'); await p3.waitForTimeout(300); await p3.locator('.sheet.open summary').click(); await labelCheck(p3, 'envie');
 await p3.locator('.sheet.open [aria-label="Fermer"]').click(); await p3.waitForTimeout(300);
-await p3.click('.tab-add'); await p3.waitForTimeout(300); await p3.click('.add-tile:has-text("Nuit")'); await p3.waitForTimeout(300);
+await p3.evaluate(async () => { const s = await import('/js/core/store.js'); await s.saveSettings({ features: { sleep: true } }); }); await p3.click('.tab-add'); await p3.waitForTimeout(300); await p3.click('.add-tile:has-text("Nuit")'); await p3.waitForTimeout(300);
 await p3.locator('.sheet.open summary').click(); await labelCheck(p3, 'nuit');
 await p3.locator('.sheet.open [aria-label="Fermer"]').click(); await p3.waitForTimeout(300);
 // SCÉNARIO 12 — projet « Partir au Canada » avec estimation IA (API simulée)
@@ -240,11 +242,11 @@ await p4.click('button:has-text("Continuer")'); await p4.waitForTimeout(300);
 await p4.click('button:has-text("Terminer")'); await p4.waitForTimeout(500);
 await p4.click('button:has-text("Plus tard")'); await p4.waitForTimeout(300);
 await p4.click('text=C’est parti'); await p4.waitForTimeout(500);
-await p4.click('.action:has-text("Joint")'); await p4.waitForTimeout(500);
-ok(/1\s*joint/.test(await hero(p4)), 'V2 joint en un geste');
-await p4.click('.action:has-text("Vape")'); await p4.waitForTimeout(500);
+await p4.click('.pad-btn:has-text("Joint")'); await p4.waitForTimeout(500);
+ok(await padCount(p4, 'Joint') === 1, 'V2 joint en un geste');
+await p4.click('.pad-btn:has-text("Vape")'); await p4.waitForTimeout(500);
 ok(await p4.locator('.running').count() === 1, 'TEST 6 session vape commencée');
-await p4.click('.action:has-text("Vape")'); await p4.waitForTimeout(500);
+await p4.click('.pad-btn:has-text("Vape")'); await p4.waitForTimeout(500);
 ok(/déjà en cours/.test(await sh4().innerText()), 'TEST 6 garde-fou : session déjà en cours signalée');
 await sh4().locator('button:has-text("Annuler")').click(); await p4.waitForTimeout(400);
 ok(await p4.locator('.running .running-row').count() === 1, 'TEST 6 pas de session en double');
@@ -313,7 +315,7 @@ await p5.locator('.sheet.open button:has-text("Continuer")').click(); await p5.w
 await p5.locator('.sheet.open .ob-choice').first().click();
 await p5.locator('.sheet.open button:has-text("Continuer")').click(); await p5.waitForTimeout(300);
 await p5.locator('.sheet.open button:has-text("Terminer")').click(); await p5.waitForTimeout(500);
-ok(await p5.locator('.action:has-text("Joint")').count() === 0 || !(await p5.locator('.actions').innerText()).includes('Joint'), 'TEST 9 Joint retiré des raccourcis');
+ok(await p5.locator('.pad-btn:has-text("Joint")').count() === 0 || !(await p5.locator('.pad').innerText()).includes('Joint'), 'TEST 9 Joint retiré des raccourcis');
 await p5.goto(`${URL_BASE}/#/journal`); await p5.waitForTimeout(500);
 ok(await p5.locator('.tl-item:has-text("Joint")').count() >= 1, 'TEST 9 les joints restent dans le journal');
 ok(await p5.locator('.chip:has-text("Joint"), .filter-chip:has-text("Joint"), button:has-text("Joint")').count() >= 1, 'TEST 9 filtre « Joint » toujours disponible');

@@ -168,7 +168,7 @@ export function openQuickAdd() {
         h('div', { class: 'add-grid' },
           ...cats.map((c) => tile(c.short || c.name, c.icon, () => quickLog(c.id), instantHint(c), c.id === habits().primary ? 'tile-primary' : '')),
           tile('Envie', 'wave', () => openCravingForm(), 'résistée ou non'),
-          tile('Nuit', 'moon', () => openNightForm(), 'mon sommeil')),
+          state.settings.features?.sleep ? tile('Nuit', 'moon', () => openNightForm(), 'mon sommeil') : null),
         h('div', { class: 'add-row' },
           h('button', { class: 'pill-btn', onclick: go(() => openOtherConsumption()) }, icon('plus', 14), 'Autre consommation'),
           h('button', { class: 'pill-btn', onclick: go(() => openEntryForm({ categoryId: habits().primary || cats[0]?.id })) }, icon('edit', 14), 'Saisie détaillée'),
@@ -221,8 +221,8 @@ export async function quickLog(categoryId, { exceptional = false } = {}) {
   const pack = entry.units?.kind === 'cigarettes' ? state.packs.filter((p) => p.kind === 'cigarettes' && !p.finishedAt).sort((x, y) => (x.openedAt < y.openedAt ? 1 : -1))[0] : null;
   const left = pack ? packRemaining(pack, state.entries, state.settings, state.packs).remaining : null;
   toast(`Ajouté · ${cat.short || cat.name} · ${entry.at.slice(11)}${left != null ? ` · ${fmtNum(left, 0)} restante${left > 1 ? 's' : ''}` : ''}`, {
-    action: 'Modifier',
-    onAction: () => { const cur = state.entries.find((e) => e.id === entry.id); if (cur) openEntryForm({ entry: cur }); },
+    action: 'Annuler',
+    onAction: async () => { if (state.entries.some((e) => e.id === entry.id)) { await remove('entries', entry.id); toast('Annulé'); } },
   });
 }
 

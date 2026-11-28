@@ -41,7 +41,7 @@ function filterOptions() {
     anyClass('cbd') ? { id: 'sub:cbd', label: 'CBD' } : null,
     anyClass('thc') ? { id: 'sub:thc', label: 'THC' } : null,
     state.entries.some((e) => e.endAt || e.status === 'running') ? { id: 'sessions', label: 'Sessions' } : null,
-    { id: 'craving', label: 'Envies' }, { id: 'resisted', label: 'Résistées' }, { id: 'night', label: 'Sommeil' },
+    { id: 'craving', label: 'Envies' }, { id: 'resisted', label: 'Résistées' }, state.settings.features?.sleep ? { id: 'night', label: 'Sommeil' } : null,
     state.purchases.length ? { id: 'purchase', label: 'Achats' } : null,
   ].filter(Boolean);
 }
@@ -105,7 +105,7 @@ function listView() {
   const renderList = () => {
     const nightsMode = ui.filter === 'night';
     const items = nightsMode ? [] : state.entries.filter(matches);
-    const nights = (ui.filter === 'all' || nightsMode) && !ui.query ? state.nights : [];
+    const nights = (ui.filter === 'all' || nightsMode) && !ui.query && state.settings.features?.sleep ? state.nights : [];
     const days = new Map();
     for (const e of items) { const d = e.at.slice(0, 10); if (!days.has(d)) days.set(d, { entries: [], night: null }); days.get(d).entries.push(e); }
     for (const n of nights) { const d = addDays(n.date, 1); if (!days.has(d)) days.set(d, { entries: [], night: null }); days.get(d).night = n; }
@@ -149,7 +149,7 @@ function calendarMetrics() {
     has((c) => c.substance === 'liquid' || c.substance === 'puffs') ? { id: 'vape', label: 'Vape' } : null,
     { id: 'cost', label: '€' },
     { id: 'resisted', label: 'Envies' },
-    { id: 'sleep', label: 'Sommeil' },
+    state.settings.features?.sleep ? { id: 'sleep', label: 'Sommeil' } : null,
   ].filter(Boolean);
 }
 
@@ -268,7 +268,7 @@ export function openDay(day) {
         h('div', { class: 'chips' },
           state.categories.filter((c) => !c.archived).map((c) => h('button', { class: 'chip', onclick: go(() => openEntryForm({ categoryId: c.id, at })) }, icon(c.icon, 14), c.short || c.name)),
           h('button', { class: 'chip', onclick: go(() => openCravingForm({ at })) }, icon('wave', 14), 'Envie'),
-          h('button', { class: 'chip', onclick: go(() => openNightForm({ date: day })) }, icon('moon', 14), 'Nuit de ce soir')));
+          state.settings.features?.sleep ? h('button', { class: 'chip', onclick: go(() => openNightForm({ date: day })) }, icon('moon', 14), 'Nuit de ce soir') : null));
     },
   });
 }

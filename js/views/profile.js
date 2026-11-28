@@ -59,7 +59,7 @@ export function renderProfile(sub) {
       listRow({ icon: 'settings', title: 'Préférences et apparence', sub: `${{ light: 'Clair', dark: 'Sombre', auto: 'Auto' }[s.theme || 'light']} · ${s.currency}`, onclick: () => go('prefs') })),
     section('Plus',
       listRow({ icon: 'sparkle', title: 'Assistant IA', sub: hasAiKey() ? 'Activé' : 'Facultatif', onclick: () => go('ai') }),
-      listRow({ icon: 'moon', title: 'Apple Santé', sub: s.health?.lastImportAt ? `Importé le ${formatDayShort(s.health.lastImportAt.slice(0, 10))}` : 'Importer ton sommeil', onclick: () => go('applehealth') }),
+      !s.features?.sleep ? null : listRow({ icon: 'moon', title: 'Apple Santé', sub: s.health?.lastImportAt ? `Importé le ${formatDayShort(s.health.lastImportAt.slice(0, 10))}` : 'Importer ton sommeil', onclick: () => go('applehealth') }),
       listRow({ icon: 'heart', title: 'Informations santé', onclick: () => go('health') }),
       listRow({ icon: 'demo', title: isDemo() ? 'Quitter le mode démo' : 'Mode démonstration', onclick: async () => {
         if (isDemo()) { await switchMode('main'); toast('Retour à tes données'); }
@@ -212,7 +212,7 @@ function notifications() {
       h('p', { class: 'hint' }, 'Affichés en haut de l’accueil, faciles à masquer. Jamais de message culpabilisant.')),
     card(
       row('journal', 'Compléter le journal', timeIn('journal')),
-      row('sleep', 'Renseigner ma nuit', timeIn('sleep')),
+      state.settings.features?.sleep ? row('sleep', 'Renseigner ma nuit', timeIn('sleep')) : null,
       row('weekly', 'Bilan hebdomadaire', h('div', { class: 'grid-2' }, select(['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'].map((l, i) => ({ id: String(i), label: l })), String(n.weekly.weekday), (v) => set({ weekly: { ...n.weekly, weekday: Number(v) } })), timeIn('weekly'))),
       row('goals', 'Suivi des objectifs', timeIn('goals')),
       row('monthly', 'Bilan financier mensuel')),
@@ -383,6 +383,7 @@ function prefs() {
   return h('div', { class: 'stack' }, back('Préférences'),
     card(
       field('Apparence', segmented([{ id: 'light', label: 'Clair' }, { id: 'dark', label: 'Sombre' }, { id: 'auto', label: 'Auto' }], s.theme || 'light', (v) => saveSettings({ theme: v })), 'Auto suit le réglage de ton téléphone.'),
+      toggle(!!s.features?.sleep, (on) => saveSettings({ features: { sleep: on } }), 'Suivre aussi mon sommeil'),
       field('Devise', select([{ id: 'EUR', label: 'Euro (€)' }, { id: 'CHF', label: 'Franc suisse (CHF)' }, { id: 'GBP', label: 'Livre (£)' }, { id: 'USD', label: 'Dollar ($)' }, { id: 'CAD', label: 'Dollar canadien ($ CA)' }], s.currency, (v) => saveSettings({ currency: v || 'EUR' }))),
       field('Méthode de saisie par défaut', segmented([{ id: 'auto', label: 'Auto' }, { id: 'estimated', label: 'Estimée' }, { id: 'weighed', label: 'Pesée' }], s.defaultMethod || 'auto', (v) => saveSettings({ defaultMethod: v }), { small: true }), 'Tu peux toujours changer de méthode pour chaque saisie.'),
       field('Molécule habituelle', select(MOLECULES.map((m) => ({ id: m.id, label: m.label })), s.defaultMolecule || 'cbd', (v) => saveSettings({ defaultMolecule: v || 'cbd', quickDefaults: Object.fromEntries(Object.entries(s.quickDefaults || {}).map(([k, q]) => [k, q.cbd ? { ...q, cbd: { ...q.cbd, molecule: v || 'cbd' } } : q])) })), 'Utilisée pour les joints enregistrés en un geste.'),

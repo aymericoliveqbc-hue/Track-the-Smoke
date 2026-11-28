@@ -27,6 +27,11 @@ function greeting() {
   return hr < 5 ? 'Bonne nuit' : hr < 12 ? 'Bonjour' : hr < 18 ? 'Bon après-midi' : 'Bonsoir';
 }
 
+export const sleepOn = () => state.settings.features?.sleep === true;
+
+/** Dernier bouton touché : sert à l'animation « +1 » au rendu suivant. */
+let lastTap = { id: null, at: 0 };
+
 export function renderHome() {
   const { ctx, today } = derived();
   const root = h('div', { class: 'view view-home' });
@@ -35,8 +40,7 @@ export function renderHome() {
     h('div', null, h('span', { class: 'brand-date' }, formatDayLong(today)), h('h1', { class: 'hello' }, greeting())),
     isDemo() ? badge('Démo', 'orange') : logo(34)));
 
-  // Un seul rappel à la fois, discret.
-  const r = pendingReminders()[0];
+  const r = pendingReminders().filter((x) => sleepOn() || !/nuit|sommeil/i.test(`${x.id} ${x.text}`))[0];
   if (r) {
     root.append(h('div', { class: 'reminder' },
       h('button', { class: 'reminder-main', onclick: () => { dismissReminder(r.id); r.action(); } }, icon(r.icon, 18), h('span', null, r.text)),
@@ -45,20 +49,19 @@ export function renderHome() {
 
   const run = runningCard();
   if (run) root.append(run);
-  if (!state.settings.v2IntroSeen && state.entries.length && state.settings.onboarded) root.append(v2Intro());
-  // 1. La journée en un coup d'œil, 2. les gestes, 3. ce qui mérite attention, 4. la journée.
-  root.append(todayCard(ctx, today));
-  root.append(actions());
+  const fresh = Date.now() - lastTap.at < 1200;
+  root.append(todayCard(ctx, today, fresh));
+  root.append(pad(ctx, today, fresh ? lastTap.id : null));
   if (beforeMonthly(state.settings.before)) { const sav = beforeHomeCard(); if (sav) root.append(sav); }
   const follow = followCard();
   if (follow) root.append(follow);
 
   const list = entriesOfDay(today).slice().reverse();
-  const night = state.nights.find((n) => n.date === addDays(today, -1));
+  const night = sleepOn() ? state.nights.find((n) => n.date === addDays(today, -1)) : null;
   if (list.length || night) {
     root.append(h('section', { class: 'stack-sm' },
-      h('div', { class: 'section-title' }, h('h2', null, 'Aujourd’hui'), h('a', { class: 'link', href: '#/journal' }, 'Journal')),
-      h('div', { class: 'timeline card' }, list.slice(0, 4).map((e) => entryRow(e)), list.length < 4 && night ? nightRow(night) : null)));
+      h('div', { class: 'section-title' }, h('h2', null, 'Aujourd’hui'), h('a', { class: 'link', href: '#/journal' }, 'Tout le journal')),
+      h('div', { class: 'timeline card' }, list.slice(0, 5).map((e) => entryRow(e)), list.length < 5 && night ? nightRow(night) : null)));
   }
   return root;
 }
@@ -87,43 +90,38 @@ function followCard() {
     h('div', { class: 'card follow' }, ...rows, ...tips));
 }
 
-function todayCard(ctx, today) {
+function todayCard(ctx, today, bump = false) {
   const s = summarize(state.entries, { start: today, end: today }, ctx);
   const week = summarize(state.entries, { start: addDays(today, -7), end: addDays(today, -1) }, ctx);
   const obs = observationStatus(state.settings, today);
   const avg = week.coverage ? week.counts.total / week.coverage.days : null;
+  const total = s.counts.total;
   let compare = null;
   if (avg != null && avg > 0) {
-    const diff = s.counts.total - avg;
-    compare = diff <= -0.5 ? { tone: 'good', icon: 'arrowDown', text: `${fmtNum(Math.abs(diff), 0)} de moins que ta moyenne` }
-      : diff >= 0.5 ? { tone: 'neutral', icon: 'clock', text: `Ta moyenne : ${fmtNum(avg, 1)} par jour` }
-        : { tone: 'neutral', icon: 'check', text: 'Dans ta moyenne' };
+    const diff = total - avg;
+    compare = diff <= -0.5 ? { tone: 'good', text: `${fmtNum(Math.abs(diff), 0)} de moins que d’habitude` }
+      : diff >= 0.5 ? { tone: 'neutral', text: `habituellement ${fmtNum(avg, 1)}` }
+        : { tone: 'neutral', text: 'comme d’habitude' };
   }
-  const total = s.counts.total;
-  // Seulement les méthodes réellement utilisées aujourd'hui (sinon la principale, à 0).
-  const used = heroMethods(s).filter(([, n]) => n > 0).slice(0, 3);
-  const methods = used.length ? used : heroMethods(s).slice(0, 1);
+  const qty = [...heroQuantities(s).filter((q) => !q.includes('€')), s.cigEq.total > 0 ? `≈ ${fmtNum(s.cigEq.total, 1)} éq. cig.` : null].filter(Boolean).join(' · ');
   return h('section', { class: 'hero', 'aria-label': 'Résumé du jour' },
     sprig(150, 'hero-sprig'),
     h('div', { class: 'hero-top' },
       h('span', { class: 'hero-label' }, 'Aujourd’hui'),
-      obs && !obs.done ? h('span', { class: 'pill' }, `Observation · jour ${obs.elapsed}/${obs.days}`) : null),
+      obs && !obs.done ? h('span', { class: 'pill' }, `Observation · jour ${obs.elapsed}/${obs.days}`)
+        : compare ? h('span', { class: `hero-cmp ${compare.tone}` }, compare.text) : null),
     h('div', { class: 'hero-main' },
-      h('span', { class: 'hero-num count-up', 'data-value': total }, String(total)),
+      h('span', { class: `hero-num ${bump ? 'bump' : ''}` }, String(total)),
       h('span', { class: 'hero-unit' }, total > 1 ? 'consommations' : 'consommation')),
-    methods.length ? h('div', { class: 'hero-methods' }, methods.map(([id, n]) => h('span', { class: `hero-chip ${n ? '' : 'zero'}` },
-      art(catById(id)?.icon || 'custom', 22), ...(id === 'puff' && s.puffs
-        ? [h('b', null, fmtNum(s.puffs, 0)), ` bouffée${s.puffs > 1 ? 's' : ''}`]
-        : [h('b', null, fmtNum(n, 0)), ' ', shortName(id, n)])))) : null,
-    h('p', { class: 'hero-qty' }, [...heroQuantities(s).filter((q) => !q.includes('€')), s.cigEq.total > 0 ? `≈ ${fmtNum(s.cigEq.total, 1)} éq. cigarette` : null].filter(Boolean).join(' · ') || 'Aucune quantité aujourd’hui'),
-    h('div', { class: 'hero-metrics' },
-      metric(s.cost.total > 0 ? fmtMoney(s.cost.total) : '0 €', 'dépensé'),
-      metric(String(s.cravings.resisted), s.cravings.resisted > 1 ? 'envies résistées' : 'envie résistée'),
-      metric(sinceLast(), 'depuis la fin de la dernière')),
-    compare ? h('div', { class: 'hero-foot' }, h('span', { class: `hero-cmp ${compare.tone}` }, icon(compare.icon, 15), compare.text)) : null);
+    qty ? h('p', { class: 'hero-qty' }, qty) : null,
+    h('div', { class: 'hero-strip' },
+      strip('clock', sinceLast(), 'depuis la dernière'),
+      strip('wallet', s.cost.total > 0 ? fmtMoney(s.cost.total) : '0 €', 'dépensé'),
+      strip('wave', String(s.cravings.resisted), s.cravings.resisted > 1 ? 'envies tenues' : 'envie tenue')));
 }
 
-const metric = (value, label) => h('div', { class: 'hero-metric' }, h('b', null, value), h('span', null, label));
+const strip = (ic, value, label) => h('div', { class: 'strip-item' }, h('b', null, value), h('span', null, label));
+
 
 /** Temps écoulé depuis la fin de la dernière consommation (donnée réelle, sinon —). */
 function sinceLast() {
@@ -133,35 +131,31 @@ function sinceLast() {
   return r.sinceMin < 1 ? '0 min' : formatElapsed(r.sinceMin);
 }
 
-/** Gestes rapides : méthode principale en premier, autres habitudes, envie. « Autre » = bouton +. */
-function actions() {
-  let cats = orderedCategories().slice(0, 4);
+/**
+ * Le pavé : un gros bouton par habitude. Une touche = +1, compteur du jour
+ * sur le bouton, « Annuler » dans la confirmation.
+ */
+function pad(ctx, today, tappedId) {
+  let cats = orderedCategories().slice(0, 6);
   if (!cats.length) cats = [catById(CAT.JOINT), catById(CAT.ROLLED)].filter(Boolean);
-  const primaryId = state.settings.habits?.primary;
-  const tile = (label, artName, fn, cls = '') => h('button', { class: `action ${cls}`, onclick: fn },
-    art(artName, 46), h('span', { class: 'action-label' }, label));
-  return h('div', { class: 'actions', role: 'group', 'aria-label': 'Noter en un geste' },
-    ...cats.map((c, i) => {
-      const t = tile(c.short || c.name, c.icon, () => quickLog(c.id), i === 0 && (c.id === primaryId || !primaryId) ? 'action-primary' : '');
-      const left = c.id === 'cigarette' ? cigarettesLeft() : null;
-      if (left != null) t.append(h('span', { class: 'action-sub' }, `${fmtNum(left, 0)} restante${left > 1 ? 's' : ''}`));
-      return t;
-    }),
-    tile('Envie', 'craving', () => openCravingForm(), 'action-craving'));
+  const s = summarize(state.entries, { start: today, end: today }, ctx);
+  const tap = (id, fn) => async () => { lastTap = { id, at: Date.now() }; await fn(); };
+  const btn = (c) => {
+    const n = s.counts.byCategory[c.id] || 0;
+    const left = c.id === 'cigarette' ? cigarettesLeft() : null;
+    const sub = left != null ? `${fmtNum(left, 0)} dans le paquet` : n ? `${fmtNum(n, 0)} aujourd’hui` : 'aucune aujourd’hui';
+    return h('button', { class: `pad-btn ${tappedId === c.id ? 'just' : ''}`, 'aria-label': `Noter : ${c.name}`, onclick: tap(c.id, () => quickLog(c.id)) },
+      art(c.icon, 48),
+      h('span', { class: 'pad-text' }, h('b', null, c.short || c.name), h('span', null, sub)),
+      h('span', { class: 'pad-count' }, n ? String(n) : icon('plus', 18, 'bold')));
+  };
+  return h('section', { class: 'pad', 'aria-label': 'Noter en une touche' },
+    h('div', { class: `pad-grid ${cats.length === 1 ? 'one' : ''}` }, ...cats.map(btn)),
+    h('div', { class: 'pad-row' },
+      h('button', { class: 'pad-mini craving', onclick: () => openCravingForm() }, art('craving', 30), h('span', null, 'J’ai une envie')),
+      h('button', { class: 'pad-mini', onclick: () => openQuickAdd() }, icon('plus', 18), h('span', null, 'Autre'))));
 }
 
-/** Méthodes du jour à afficher : habitudes activées, puis celles réellement utilisées. */
-function heroMethods(s) {
-  const enabled = orderedCategories().map((c) => c.id);
-  const used = Object.entries(s.counts.byCategory).sort((a, b) => b[1] - a[1]).map(([id]) => id);
-  const ids = [...new Set([...enabled.slice(0, 2), ...used])];
-  return ids.map((id) => [id, s.counts.byCategory[id] || 0]).sort((a, b) => b[1] - a[1] || enabled.indexOf(a[0]) - enabled.indexOf(b[0]));
-}
-function shortName(id, n) {
-  const c = catById(id);
-  const base = (c?.short || c?.name || id).toLowerCase();
-  return n > 1 && !base.endsWith('s') && !base.includes(' ') ? `${base}s` : base;
-}
 /** Quantités du jour, seulement pour ce qui est réellement concerné. */
 function heroQuantities(s) {
   const out = [];
@@ -174,13 +168,3 @@ function heroQuantities(s) {
   if (s.cost.total > 0) out.push(fmtMoney(s.cost.total));
   return out;
 }
-
-function v2Intro() {
-  return h('section', { class: 'v2-intro' }, h('span', { class: 'setup-ic' }, icon('sparkle', 18)),
-    h('div', { class: 'grow' }, h('b', null, 'Nouveau : toutes tes habitudes'),
-      h('span', { class: 'muted small' }, 'Cigarettes, vape, puff, chicha, sessions chronométrées… Tes données sont conservées. Vérifie tes méthodes en un instant.'),
-      h('div', { class: 'row-actions' },
-        h('button', { class: 'btn btn-primary btn-sm', onclick: async () => { await saveSettings({ v2IntroSeen: true }); openHabits(); } }, 'Mes habitudes'),
-        h('button', { class: 'btn btn-ghost btn-sm', onclick: () => saveSettings({ v2IntroSeen: true }) }, 'Plus tard'))));
-}
-
