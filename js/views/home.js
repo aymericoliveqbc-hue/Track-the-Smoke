@@ -78,9 +78,9 @@ function followCard() {
   const rows = [...followRows(), homeProjectRow()].filter(Boolean);
   const tips = [];
   const enabled = state.settings.habits?.enabled || [];
-  const usesGrams = !enabled.length || enabled.some((id) => ['joint', 'rolled', 'cbd', 'pipe'].includes(id));
+  const usesGrams = !enabled.length || enabled.some((id) => ['joint', 'rolled', 'cbd', 'pipe', 'cigarette'].includes(id));
   if (!beforeMonthly(state.settings.before) && !dismissed('before')) tips.push(nudge('before', 'Combien dépensais-tu avant ?', 'Pour voir tes économies dès aujourd’hui', openBeforeForm));
-  if (usesGrams && !state.packs.some((p) => !p.finishedAt) && !dismissed('packs')) tips.push(nudge('packs', 'Pas de balance ?', 'Déclare ton paquet : l’app calcule les grammes', () => openPackForm({ kind: 'tobacco' }), 'pack-cta'));
+  if (usesGrams && !state.packs.some((p) => !p.finishedAt) && !dismissed('packs')) tips.push(nudge('packs', 'Ton paquet en cours', 'Tabac, cigarettes ou CBD : l’app suit ce qu’il reste', () => openPackForm(), 'pack-cta'));
   if (!rows.length && !tips.length) return null;
   return h('section', { class: 'stack-sm' },
     h('div', { class: 'section-title' }, h('h2', null, 'À suivre')),

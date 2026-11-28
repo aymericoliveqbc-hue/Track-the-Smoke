@@ -63,3 +63,14 @@ Principes conservés : ne rien inventer, distinguer ce qui est mesuré de ce qui
 - la durée de vie d'une puff.
 
 `tests/sessions.test.js` couvre le compteur depuis la fin de la dernière consommation.
+
+## 7. Paquets adaptatifs (suite)
+
+| # | Constat | Correction | Statut |
+|---|---|---|---|
+| P3 | Un paquet de tabac pouvait être annoncé vide alors qu'il en restait (l'app appliquait la moyenne des paquets précédents) | **Ajustement en direct** : si le calcul dépasse le contenu d'un paquet non terminé, la quantité par roulée / joint est réduite pour que le paquet garde ~10 % (« presque vide »), avec explication et invitation à indiquer ce qu'il reste | ✅ |
+| P4 | Les vieux paquets pesaient autant que le dernier | Moyenne pondérée par la récence (×0,6 par paquet plus ancien) | ✅ |
+| P5 | Fin de paquet muette | **Bilan** : nombre de roulées / joints du paquet, quantité réelle par roulée, comparaison avec l'estimation, puis « J'en ouvre un pareil » en une touche | ✅ |
+| P6 | Pas de paquets de cigarettes | Paquets de **cigarettes** (blondes ou brunes) : décompte exact, écart signalé à la fin du paquet sans rien ajouter | ✅ |
+
+Tests : `tests/packs-adaptive.test.js`.

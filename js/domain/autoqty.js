@@ -65,6 +65,10 @@ export const REMAINING_CHOICES = [
 const K_MIN = 0.15;
 const K_MAX = 6;
 const MAX_SEGMENTS = 6;
+/** Poids des repères anciens : le plus récent compte 1, le précédent 0,6… */
+const RECENCY = 0.6;
+/** Part supposée restante d'un paquet « pas encore fini » dont le calcul dépasse le contenu. */
+export const OPEN_RESERVE = 0.1;
 
 /** Valeurs de départ effectives (défauts ← réglages V1 ← réglages V2). */
 export function priorsOf(settings) {
@@ -218,18 +222,57 @@ export function calibrate(entries, packs, settings, { products = [], purchases =
     for (const a of autos) segOf.set(`${a.e.id}|${a.c.path}`, seg);
   }
 
+  // Moyenne pondérée par la taille du repère et sa récence : les derniers
+  // paquets comptent le plus, pour que l'estimation suive tes habitudes.
+  const weighted = (list) => {
+    const r = list.slice(-MAX_SEGMENTS);
+    let ws = 0; let acc = 0;
+    r.forEach((g, i) => { const w = g.weight * RECENCY ** (r.length - 1 - i); ws += w; acc += g.k * w; });
+    return ws ? acc / ws : null;
+  };
   for (const sub of AUTO_SUBSTANCES) {
     const segs = out.segments.filter((s) => s.substance === sub).sort((a, b) => (a.to < b.to ? -1 : 1));
-    const recent = segs.slice(-MAX_SEGMENTS);
-    const wsum = recent.reduce((t, g) => t + g.weight, 0);
-    out.factors[sub] = wsum ? recent.reduce((t, g) => t + g.k * g.weight, 0) / wsum : (sub === 'liquid' ? null : 1);
+    out.factors[sub] = weighted(segs) ?? (sub === 'liquid' ? null : 1);
     out.calibrations[sub] = segs.length;
     const byP = new Map();
     for (const g of segs) { const l = byP.get(g.productId) || []; l.push(g); byP.set(g.productId, l); }
-    for (const [pid, l] of byP) {
-      const r = l.slice(-MAX_SEGMENTS); const ws = r.reduce((t, g) => t + g.weight, 0);
-      out.byProduct.set(pid, { k: r.reduce((t, g) => t + g.k * g.weight, 0) / ws, n: l.length, substance: sub });
+    for (const [pid, l] of byP) out.byProduct.set(pid, { k: weighted(l), n: l.length, substance: sub });
+  }
+
+  // Paquets en cours : si le calcul dit « vide » alors que le paquet n'est
+  // pas déclaré terminé, c'est que chaque consommation en prend moins que
+  // prévu. Le facteur est ramené à ce que le contenu permet réellement
+  // (en supposant qu'il en reste un peu), jusqu'au prochain repère.
+  out.openAdjust = new Map();
+  const openSeg = new Map();
+  for (const pack of packs) {
+    const sub = SUBSTANCE_OF_KIND[pack.kind];
+    if (!sub || pack.finishedAt) continue;
+    const pts = packMarkers(pack);
+    const last = pts[pts.length - 1];
+    let known = 0; let units = 0; let estimated = 0; const autos = [];
+    for (const e of entries) {
+      if (e.kind !== 'consumption') continue;
+      if (!(last.opening ? e.at >= last.at : e.at > last.at)) continue;
+      for (const c of components(e)) {
+        if (c.substance !== sub || productOf(c, settings) !== pack.productId) continue;
+        if (c.substance === 'cannabis' && (c.unit || 'g') !== 'g') continue;
+        if (c.method === 'auto') {
+          const wt = weightOf(e, c, priors);
+          if (wt == null) continue;
+          const k = out.byProduct.get(pack.productId)?.k ?? (out.calibrations[sub] ? out.factors[sub] : (sub === 'liquid' ? null : 1));
+          if (k == null) continue;
+          units += wt; estimated += wt * k; autos.push({ e, c });
+        } else if (isNum(c.amount)) known += c.amount;
+      }
     }
+    const room = last.remaining - Math.min(last.remaining, pack.size * OPEN_RESERVE) - known;
+    if (!(units > 0) || known + estimated <= last.remaining - pack.size * OPEN_RESERVE || !(room > 0)) continue;
+    const k = room / units;
+    const kBefore = estimated / units;
+    const info = { k, kBefore, units, count: autos.length, packId: pack.id, productId: pack.productId, substance: sub };
+    out.openAdjust.set(pack.id, info);
+    for (const a of autos) openSeg.set(`${a.e.id}|${a.c.path}`, info);
   }
   // Alias V1
   out.factors.cbd = out.factors.cannabis;
@@ -244,9 +287,11 @@ export function calibrate(entries, packs, settings, { products = [], purchases =
       const wt = weightOf(e, c, priors);
       if (wt == null) continue;
       const seg = segOf.get(`${e.id}|${c.path}`);
+      const open = openSeg.get(`${e.id}|${c.path}`);
       const prodK = out.byProduct.get(productOf(c, settings));
       let k; let basis;
       if (seg) { k = seg.k; basis = 'segment'; }
+      else if (open) { k = open.k; basis = 'open'; }
       else if (prodK) { k = prodK.k; basis = 'product'; }
       else if (out.calibrations[c.substance]) { k = out.factors[c.substance]; basis = 'average'; }
       else if (c.substance === 'liquid') continue; // aucune valeur générique pour la vape
@@ -283,7 +328,10 @@ export function autoEstimateFor(entry, path, settings, cal) {
   if (!c || !AUTO_SUBSTANCES.includes(c.substance)) return null;
   const wt = weightOf(entry, c, priorsOf(settings));
   if (wt == null) return null;
-  const prodK = cal?.byProduct?.get(productOf(c, settings));
+  const pid = productOf(c, settings);
+  const open = cal?.openAdjust && [...cal.openAdjust.values()].find((o) => o.substance === c.substance && o.productId === pid);
+  if (open) return { amount: round2(wt * open.k), basis: 'open' };
+  const prodK = cal?.byProduct?.get(pid);
   if (prodK) return { amount: round2(wt * prodK.k), basis: 'product' };
   if (cal?.calibrations?.[c.substance]) return { amount: round2(wt * cal.factors[c.substance]), basis: 'average' };
   if (c.substance === 'liquid') return null;
@@ -311,11 +359,23 @@ export function autoUpdates(entries, calibration) {
   return changed;
 }
 
-/** Restant estimé d'un paquet ouvert. */
+/** Restant estimé d'un paquet ouvert (cigarettes : compté exactement). */
 export function packRemaining(pack, entries, settings) {
   const pts = packMarkers(pack);
   const last = pts[pts.length - 1];
   if (pack.finishedAt) return { remaining: 0, since: last.at };
+  if (pack.kind === 'cigarettes') {
+    let used = 0; let n = 0;
+    for (const e of entries) {
+      if (e.kind !== 'consumption' || (pts.length === 1 ? e.at < last.at : e.at <= last.at)) continue;
+      for (const c of components(e)) {
+        if (c.substance !== 'units' || (c.productKind || 'cigarettes') !== 'cigarettes') continue;
+        if (productOf(c, settings) !== pack.productId || !isNum(c.amount)) continue;
+        used += c.amount; n += 1;
+      }
+    }
+    return { remaining: Math.max(0, last.remaining - used), used, count: n, since: last.at, base: last.remaining, exact: true, over: Math.max(0, used - last.remaining) };
+  }
   const sub = SUBSTANCE_OF_KIND[pack.kind];
   let used = 0; let n = 0;
   for (const e of entries) {
@@ -366,4 +426,33 @@ export function averagesTable(entries, settings, cal) {
     calculatedAvg: avg(r.calculated), calculatedN: r.calculated.length,
     current: isNum(r.start) && cal?.calibrations?.[r.substance] ? round2(r.start * cal.factors[r.substance]) : (r.substance === 'liquid' && cal?.factors?.liquid ? round2(cal.factors.liquid) : null),
   })).sort((a, b) => (b.weighedN + b.estimatedN + b.calculatedN + b.provisional) - (a.weighedN + a.estimatedN + a.calculatedN + a.provisional));
+}
+
+/**
+ * Bilan d'un paquet : consommations rattachées par variante (roulées,
+ * joints…) et quantité moyenne par variante, d'après les quantités
+ * actuellement enregistrées. Sert à montrer ce que l'app a appris.
+ */
+export function packUsage(pack, entries, settings) {
+  const sub = SUBSTANCE_OF_KIND[pack.kind];
+  const end = pack.finishedAt || '9999';
+  const byKey = new Map();
+  for (const e of entries) {
+    if (e.kind !== 'consumption' || e.at < pack.openedAt || e.at > end) continue;
+    for (const c of components(e)) {
+      if (pack.kind === 'cigarettes') {
+        if (c.substance !== 'units' || (c.productKind || 'cigarettes') !== 'cigarettes' || productOf(c, settings) !== pack.productId) continue;
+        const r = byKey.get('cigarette') || { key: 'cigarette', count: 0, total: 0 };
+        r.count += 1; r.total += isNum(c.amount) ? c.amount : 0; byKey.set('cigarette', r);
+        continue;
+      }
+      if (c.substance !== sub || productOf(c, settings) !== pack.productId) continue;
+      const key = priorKeyFor(e, c) || 'custom';
+      const r = byKey.get(key) || { key, label: PRIOR_LABELS[key], count: 0, total: 0, n: 0 };
+      r.count += 1;
+      if (isNum(c.amount)) { r.total += c.amount; r.n += 1; }
+      byKey.set(key, r);
+    }
+  }
+  return [...byKey.values()].map((r) => ({ ...r, avg: r.n ? r.total / r.n : null })).sort((a, b) => b.count - a.count);
 }

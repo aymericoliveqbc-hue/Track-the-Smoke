@@ -167,7 +167,7 @@ export function openQuickAdd() {
         h('div', { class: 'add-row' },
           h('button', { class: 'pill-btn', onclick: go(() => openOtherConsumption()) }, icon('plus', 14), 'Autre consommation'),
           h('button', { class: 'pill-btn', onclick: go(() => openEntryForm({ categoryId: habits().primary || cats[0]?.id })) }, icon('edit', 14), 'Saisie détaillée'),
-          h('button', { class: 'pill-btn', onclick: go(async () => { const { openPackForm } = await import('../views/packs.js'); openPackForm({ kind: 'tobacco' }); }) }, icon('box', 14), 'Paquet')));
+          h('button', { class: 'pill-btn', onclick: go(async () => { const { openPackForm } = await import('../views/packs.js'); openPackForm(); }) }, icon('box', 14), 'Nouveau paquet')));
     },
   });
 }
