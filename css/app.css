@@ -730,6 +730,11 @@ button.cal-day:active { transform: scale(.94); }
 }
 .action:active { transform: scale(.94); }
 .action:active .art { transform: scale(1.06) rotate(-3deg); }
+.action-sub { font-size: 11px; font-weight: 600; color: var(--text-3); margin-top: -2px; }
+.follow-quick { display: flex; align-items: center; gap: 8px; }
+.follow-quick .follow-row { flex: 1; min-width: 0; }
+.quick-one { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 44px; padding: 0 14px; border-radius: 999px; background: var(--primary); color: var(--on-primary, #fff); font-weight: 750; font-size: 16px; box-shadow: var(--shadow); transition: transform var(--t-fast) var(--ease); }
+.quick-one:active { transform: scale(.92); }
 .action-label { line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; padding: 0 2px; }
 .action-primary { background: linear-gradient(160deg, var(--primary-2), var(--primary)); color: var(--on-primary); border-color: transparent; }
 .action-primary .art { background: rgba(255, 255, 255, .92); }

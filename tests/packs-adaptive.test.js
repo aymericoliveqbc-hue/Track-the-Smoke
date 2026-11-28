@@ -71,9 +71,19 @@ test('paquet de cigarettes : décompte exact', () => {
   const entries = [cig(day(0, 8)), cig(day(0, 12), 0.5), cig(day(1, 9), 1, null), cig(day(1, 10), 1, 'prd_other')];
   const r = packRemaining(pack, entries, s);
   assert.equal(r.exact, true);
-  near(r.remaining, 17.5, 1e-9);
+  near(r.remaining, 16.5, 1e-9); // l'autre marque, sans paquet ouvert, compte aussi
   // Les cigarettes ne passent pas par le calcul des grammes.
   const c = calibrate(entries, [pack], s);
   assert.equal(c.segments.length, 0);
   assert.equal(packUsage(pack, entries, s)[0].count, 3);
+});
+
+test('cigarettes d’une autre marque ou sans produit : retirées du paquet ouvert', () => {
+  const s = { ...settings, defaultProducts: { ...settings.defaultProducts, cigarettes: 'prd_old' } };
+  const pack = newPack({ productId: 'prd_cig', kind: 'cigarettes', size: 20, openedAt: day(0, 7) });
+  const entries = [cig(day(0, 8), 1, 'prd_old'), cig(day(0, 9), 1, null), cig(day(0, 10)), cig(day(0, 6))];
+  near(packRemaining(pack, entries, s, [pack]).remaining, 17, 1e-9);
+  // Deux paquets ouverts de marques différentes : chacun garde les siennes.
+  const other = newPack({ productId: 'prd_old', kind: 'cigarettes', size: 20, openedAt: day(0, 5) });
+  near(packRemaining(pack, entries, s, [pack, other]).remaining, 19, 1e-9);
 });

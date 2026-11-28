@@ -48,7 +48,7 @@ function perUnitText(kind) {
 }
 
 function gauge(pack) {
-  const r = packRemaining(pack, state.entries, state.settings);
+  const r = packRemaining(pack, state.entries, state.settings, state.packs);
   const frac = Math.max(0, Math.min(1, r.remaining / pack.size));
   const per = perUnitFor(pack);
   return { r, frac, left: per ? Math.floor(r.remaining / per + 1e-9) : null, adjust: currentCalibration().openAdjust?.get(pack.id) || null };
@@ -74,7 +74,7 @@ export function followRows() {
     const { r, frac } = gauge(pack);
     rows.push(followRow(artOf(pack.kind), prod?.name || KIND_LABEL[pack.kind],
       pack.kind === 'cigarettes' ? `${fmtNum(r.remaining, 1)} restante${r.remaining > 1 ? 's' : ''}` : `≈ ${fmtU(r.remaining, pack.kind, 1)} restant${r.remaining > 1 ? 's' : ''}`,
-      frac, () => openPackActions(pack.id)));
+      frac, () => openPackActions(pack.id), pack.kind === 'cigarettes' ? smokeOne : null));
   }
   for (const { p, life } of activePuffs().slice(0, 2)) {
     const days = life.daysLeft != null ? Math.round(life.daysLeft) : null;
@@ -84,12 +84,27 @@ export function followRows() {
   return rows;
 }
 
-export function followRow(artName, title, sub, frac, onclick) {
-  return h('button', { class: 'follow-row', onclick },
+export function followRow(artName, title, sub, frac, onclick, quick = null) {
+  const row = h('button', { class: 'follow-row', onclick },
     art(artName, 36),
     h('span', { class: 'follow-main' }, h('b', null, title), frac != null ? h('span', { class: 'follow-bar' }, h('i', { style: { width: `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%` } })) : null),
     h('span', { class: 'follow-sub' }, sub),
-    icon('chevron', 14, 'row-chevron'));
+    quick ? null : icon('chevron', 14, 'row-chevron'));
+  if (!quick) return row;
+  return h('div', { class: 'follow-quick' }, row,
+    h('button', { class: 'quick-one', 'aria-label': 'J’ai fumé une cigarette', onclick: quick }, icon('plus', 16), '1'));
+}
+
+/** Une cigarette fumée, en une touche (retirée du paquet ouvert). */
+async function smokeOne() {
+  const { quickLog } = await import('../ui/record.js');
+  await quickLog('cigarette');
+}
+
+/** Cigarettes restantes du paquet ouvert le plus récent (pour les raccourcis). */
+export function cigarettesLeft() {
+  const pack = openPacks().find((p) => p.kind === 'cigarettes');
+  return pack ? packRemaining(pack, state.entries, state.settings, state.packs).remaining : null;
 }
 
 function packRow(pack, compact = false) {
@@ -277,9 +292,12 @@ async function savePack(pack) {
     await save('products', prod);
     productId = prod.id;
   }
-  if (!state.settings.defaultProducts?.[pack.kind] || !productById(state.settings.defaultProducts[pack.kind])) {
-    await saveSettings({ defaultProducts: { [pack.kind]: productId } });
-  }
+  // Le paquet qu'on ouvre devient le produit utilisé par les raccourcis.
+  const patch = { defaultProducts: { [pack.kind]: productId } };
+  const hb = state.settings.habits;
+  const method = { cigarettes: 'cigarette', tobacco: 'rolled' }[pack.kind];
+  if (method && hb?.enabled?.length && !hb.enabled.includes(method) && pack.kind === 'cigarettes') patch.habits = { ...hb, enabled: [...hb.enabled, method] };
+  await saveSettings(patch);
   let startRemaining = pack.size;
   if (pack.started) {
     startRemaining = isNum(pack.remainingValue) ? Math.min(pack.size, pack.remainingValue)

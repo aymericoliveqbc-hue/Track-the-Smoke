@@ -360,17 +360,24 @@ export function autoUpdates(entries, calibration) {
 }
 
 /** Restant estimé d'un paquet ouvert (cigarettes : compté exactement). */
-export function packRemaining(pack, entries, settings) {
+export function packRemaining(pack, entries, settings, packs = []) {
   const pts = packMarkers(pack);
   const last = pts[pts.length - 1];
   if (pack.finishedAt) return { remaining: 0, since: last.at };
   if (pack.kind === 'cigarettes') {
+    // Une cigarette sans produit ou d'une autre marque sans paquet ouvert
+    // est retirée du paquet de cigarettes ouvert le plus récent.
+    const open = packs.filter((p) => p.kind === 'cigarettes' && !p.finishedAt).sort((x, y) => (x.openedAt < y.openedAt ? 1 : -1));
+    const latest = !open.length || open[0].id === pack.id;
+    const tracked = new Set(open.map((p) => p.productId));
     let used = 0; let n = 0;
     for (const e of entries) {
       if (e.kind !== 'consumption' || (pts.length === 1 ? e.at < last.at : e.at <= last.at)) continue;
       for (const c of components(e)) {
         if (c.substance !== 'units' || (c.productKind || 'cigarettes') !== 'cigarettes') continue;
-        if (productOf(c, settings) !== pack.productId || !isNum(c.amount)) continue;
+        const pid = productOf(c, settings);
+        const mine = pid === pack.productId || (latest && !tracked.has(pid));
+        if (!mine || !isNum(c.amount)) continue;
         used += c.amount; n += 1;
       }
     }

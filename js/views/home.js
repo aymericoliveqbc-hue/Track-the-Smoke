@@ -17,7 +17,7 @@ import { observationStatus } from '../domain/goals.js';
 import { CAT } from '../domain/models.js';
 import { pendingReminders, dismissReminder } from '../app-reminders.js';
 import { sinceLastConsumption } from '../domain/sessions.js';
-import { followRows, openPackForm } from './packs.js';
+import { followRows, openPackForm, cigarettesLeft } from './packs.js';
 import { homeProjectRow } from './projects.js';
 import { beforeHomeCard, openBeforeForm } from './before.js';
 import { beforeMonthly } from '../domain/before.js';
@@ -130,7 +130,7 @@ function sinceLast() {
   const r = sinceLastConsumption(state.entries, () => true, nowLocal());
   if (r.running) return 'en cours';
   if (r.sinceMin == null) return '—';
-  return r.sinceMin < 1 ? 'à l’instant' : formatElapsed(r.sinceMin);
+  return r.sinceMin < 1 ? '0 min' : formatElapsed(r.sinceMin);
 }
 
 /** Gestes rapides : méthode principale en premier, autres habitudes, envie. « Autre » = bouton +. */
@@ -141,7 +141,12 @@ function actions() {
   const tile = (label, artName, fn, cls = '') => h('button', { class: `action ${cls}`, onclick: fn },
     art(artName, 46), h('span', { class: 'action-label' }, label));
   return h('div', { class: 'actions', role: 'group', 'aria-label': 'Noter en un geste' },
-    ...cats.map((c, i) => tile(c.short || c.name, c.icon, () => quickLog(c.id), i === 0 && (c.id === primaryId || !primaryId) ? 'action-primary' : '')),
+    ...cats.map((c, i) => {
+      const t = tile(c.short || c.name, c.icon, () => quickLog(c.id), i === 0 && (c.id === primaryId || !primaryId) ? 'action-primary' : '');
+      const left = c.id === 'cigarette' ? cigarettesLeft() : null;
+      if (left != null) t.append(h('span', { class: 'action-sub' }, `${fmtNum(left, 0)} restante${left > 1 ? 's' : ''}`));
+      return t;
+    }),
     tile('Envie', 'craving', () => openCravingForm(), 'action-craving'));
 }
 

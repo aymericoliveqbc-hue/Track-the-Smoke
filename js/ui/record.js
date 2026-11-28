@@ -11,7 +11,7 @@ import { nowLocal, dayKey, timeKey, formatDuration, minutesBetween, formatElapse
 import { fmtGrams, fmtMoney, fmtQty, isNum, round2, UNITS, fmtNum } from '../core/format.js';
 import { uid, CBD_FORMS, CBD_MODES, CONTEXTS, MOODS, METHODS, normalizeAccessories, labelOf, MOLECULES, moleculeOf, moleculeLabel } from '../domain/models.js';
 import { METHOD_CATALOG, methodOf, mechanicsOf, JOINT_COMPOSITIONS, compositionOf, components, reliabilityOf, RELIABILITY, COMPLETION, amountKeyOf, withComponent } from '../domain/methods.js';
-import { autoEstimateFor, precisionLabel } from '../domain/autoqty.js';
+import { autoEstimateFor, precisionLabel, packRemaining } from '../domain/autoqty.js';
 import { mean } from '../domain/stats.js';
 import { duplicateRunning, finishSession, runningSessions, puffMomentToExtend } from '../domain/sessions.js';
 import { openCravingForm, openNightForm, linkCraving } from './forms.js';
@@ -22,6 +22,10 @@ const nowTz = () => new Date().getTimezoneOffset();
 const productsOf = (kind, extra = () => true) => state.products.filter((p) => p.kind === kind && !p.archived && extra(p));
 const habits = () => state.settings.habits || { enabled: [], primary: null, modes: {} };
 const defaultProduct = (kind) => state.settings.defaultProducts?.[kind] || productsOf(kind)[0]?.id || null;
+/** Produit du paquet en cours le plus récent (c'est ce qu'on consomme). */
+const PACK_KIND = { tobacco: 'tobacco', cbd: 'cbd', cigarettes: 'cigarettes', liquid: 'liquid' };
+export const openPackProduct = (kind) => state.packs.filter((p) => p.kind === PACK_KIND[kind] && !p.finishedAt && productById(p.productId))
+  .sort((a, b) => (a.openedAt < b.openedAt ? 1 : -1))[0]?.productId || null;
 
 /** Méthodes affichées : principale d'abord, puis habitudes activées, puis le reste. */
 export function orderedCategories({ includeAll = false } = {}) {
@@ -97,13 +101,14 @@ export function buildEntry(cat, base = {}, { exceptional = false } = {}) {
     if (compId) applyComposition(e, compId, base);
   }
   if (mech.tobacco) e.tobacco = { grams: null, method: m, productId: defaultProduct('tobacco'), ...(base.tobacco || {}), grams: base.tobacco?.method && base.tobacco.method !== 'auto' ? base.tobacco.grams : null };
+  if (e.tobacco && openPackProduct('tobacco')) e.tobacco.productId = openPackProduct('tobacco');
   if (mech.cannabis || (!cat.system && cat.cbd)) {
     const mol = base.cbd?.molecule || state.settings.defaultMolecule || 'cbd';
     e.cbd = { ...ingredient(mol, base.cbd?.form || 'flower', m), unit: cat.cbdUnit || 'g', ...(base.cbd || {}) };
     if (e.cbd.method === 'auto') e.cbd.amount = null;
   }
   if (!cat.system && cat.tobacco && !e.tobacco) e.tobacco = { grams: null, method: m, productId: defaultProduct('tobacco') };
-  if (mech.units) e.units = { count: base.units?.count ?? 1, kind: mech.units, productId: base.units?.productId || defaultProduct(mech.units), method: 'counted' };
+  if (mech.units) e.units = { count: base.units?.count ?? 1, kind: mech.units, productId: openPackProduct(mech.units) || base.units?.productId || defaultProduct(mech.units), method: 'counted' };
   if (mech.liquid) {
     const calibrated = !!currentCalibration().calibrations.liquid;
     e.liquid = { ml: null, method: calibrated ? 'auto' : 'estimated', productId: base.liquid?.productId || defaultProduct('liquid'), deviceId: base.liquid?.deviceId || defaultProduct('device'), fills: null };
@@ -213,7 +218,9 @@ export async function quickLog(categoryId, { exceptional = false } = {}) {
   if (!canInstant(entry)) { openEntryForm({ categoryId, exceptional }); return; }
   await persistEntry(entry, cat);
   haptic(15);
-  toast(`Ajouté · ${cat.short || cat.name} · ${entry.at.slice(11)}`, {
+  const pack = entry.units?.kind === 'cigarettes' ? state.packs.filter((p) => p.kind === 'cigarettes' && !p.finishedAt).sort((x, y) => (x.openedAt < y.openedAt ? 1 : -1))[0] : null;
+  const left = pack ? packRemaining(pack, state.entries, state.settings, state.packs).remaining : null;
+  toast(`Ajouté · ${cat.short || cat.name} · ${entry.at.slice(11)}${left != null ? ` · ${fmtNum(left, 0)} restante${left > 1 ? 's' : ''}` : ''}`, {
     action: 'Modifier',
     onAction: () => { const cur = state.entries.find((e) => e.id === entry.id); if (cur) openEntryForm({ entry: cur }); },
   });
